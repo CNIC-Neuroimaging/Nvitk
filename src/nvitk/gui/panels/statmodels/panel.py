@@ -19,8 +19,13 @@ class StatmodelsPanel(QWidget):
         self._shell: StatmodelsShell | None = None
 
         self._pipeline_kind = QComboBox()
-        for label, key in PIPELINE_KIND_ITEMS:
-            self._pipeline_kind.addItem(label, key)
+        self._fill_kinds()
+        try:
+            from nvitk.gui.core.dataset_root import dataset_bus
+
+            dataset_bus().changed.connect(lambda _root: self._fill_kinds())
+        except Exception:  # noqa: BLE001
+            pass
 
         self._btn = QPushButton("Open Statmodels window")
         self._btn.clicked.connect(self._open_window)
@@ -41,6 +46,28 @@ class StatmodelsPanel(QWidget):
         lay.addWidget(hint)
         lay.addStretch(1)
         self.setLayout(lay)
+
+    def _fill_kinds(self) -> None:
+        """The modalities the working dataset has image measurements of (the known kinds when it
+        cannot be read)."""
+        current = str(self._pipeline_kind.currentData() or "")
+        found: list[tuple[str, str, int]] = []
+        try:
+            from nvitk.db.repo import get_repo
+            from nvitk.stats._statmodels_frames import available_pipeline_kinds
+
+            found = available_pipeline_kinds(get_repo())
+        except Exception:  # noqa: BLE001
+            found = []
+        labels = {key: label for label, key in PIPELINE_KIND_ITEMS}
+        self._pipeline_kind.clear()
+        if not found:
+            for label, key in PIPELINE_KIND_ITEMS:
+                self._pipeline_kind.addItem(label, key)
+        for kind, modality, n_vars in found:
+            self._pipeline_kind.addItem(f"{labels.get(kind, modality)} · {n_vars} variables", kind)
+        idx = self._pipeline_kind.findData(current) if current else -1
+        self._pipeline_kind.setCurrentIndex(max(0, idx))
 
     def _open_window(self) -> None:
         """Open (creating once, then reusing) the floating :class:`StatmodelsShell`, pointing the

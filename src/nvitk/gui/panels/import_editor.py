@@ -23,7 +23,13 @@ dataset…* with the table shown there). The library side is :mod:`nvitk.db.stag
   region: mark the column naming it as *Region (territory)* (``territorio``, ``vessel_code``… are
   recognised), optionally another as *Region label*, and a *Frame* column for time series. Each
   row then takes its own region; a name the dataset already has in another spelling (``L ICA`` for
-  ``LICA``) joins that region, and the hint lists the new ones.
+  ``LICA``) joins that region, and the hint lists the new ones. A *Side (laterality)* column puts
+  the side before the region (``left`` + ``precuneus`` → ``left_precuneus``; blank sides, such as
+  eTIV's, leave the bare name) and a *Region variant* column (a smoothing kernel) after it
+  (``Left_MCA`` + ``8`` → ``left_mca_8``), so rows that differ only by those stay apart.
+* **Long sheets of several measurements** (``measurement`` = GrayVol, ThickAvg…, the number in
+  ``value``): mark the column naming each row's variable as *Variable name (per row)*; a
+  *Variable prefix* (``t1_``) keeps those names apart from other modalities' variables.
 * **Check** shows what the import would write (new rows, replaced values, unchanged, new
   variables / regions / pipeline version, unknown subjects); **Import** asks once more, writes in
   the background, saves the recipe if asked and rebuilds the query index.
@@ -73,7 +79,8 @@ P_COLUMN, P_ROLE, P_VARIABLE, P_REGION, P_REGION_LABEL, P_UNIT, P_KIND, P_VALUES
 PLAN_HEADERS = ("Column", "Role", "Variable", "Region", "Region label", "Unit", "Kind", "Values", "Status")
 ROLE_LABELS = {
     "value": "value", "subject": "subject id", "session": "session", "visit": "visit", "date": "date",
-    "region": "region (territory)", "region_label": "region label", "frame": "frame", "skip": "skip",
+    "variable": "variable name (per row)", "region": "region (territory)", "region_label": "region label",
+    "side": "side (laterality)", "region_variant": "region variant (smoothing…)", "frame": "frame", "skip": "skip",
 }
 #: How the kinds read in the Kind picker.
 _KIND_LABELS = {"subjects": "subjects (registry: ids per subject)"}
@@ -81,8 +88,9 @@ _KIND_LABELS = {"subjects": "subjects (registry: ids per subject)"}
 _NAMESPACE_LABELS = {"subject_uid": "subject uid", "session": "image / session code", "seqn": "SEQN",
                      "patient_id": "patient id", "xnat_subject": "XNAT subject label"}
 
-ROLE_COLORS = {"subject": "blue", "session": "cyan", "visit": "cyan", "date": "cyan", "region": "orange",
-               "region_label": "orange", "frame": "orange", "skip": None, "value": "green"}
+ROLE_COLORS = {"subject": "blue", "session": "cyan", "visit": "cyan", "date": "cyan", "variable": "purple",
+               "region": "orange", "region_label": "orange", "side": "orange", "region_variant": "orange",
+               "frame": "orange", "skip": None, "value": "green"}
 
 
 def _hue(name: str | None) -> QColor | None:
@@ -418,6 +426,16 @@ class ImportEditor(QWidget):
         self._uid_prefix.textChanged.connect(lambda _t: self._invalidate_check())
         self._uid_prefix_label = QLabel("New uids")
         mid.addRow(self._uid_prefix_label, self._uid_prefix)
+        self._var_prefix = QLineEdit()
+        self._var_prefix.setPlaceholderText("e.g. t1_")
+        self._var_prefix.setToolTip(
+            "Put before each row's variable name: with t1_, the measurement GrayVol becomes the variable "
+            "t1_grayvol. Keeps one modality's measurement names apart from another's (volume_mm3 is also a "
+            "TOF variable).")
+        self._var_prefix.textChanged.connect(lambda _t: self._invalidate_check())
+        self._var_prefix.editingFinished.connect(self._refresh_plan_table)
+        self._var_prefix_label = QLabel("Variable prefix")
+        mid.addRow(self._var_prefix_label, self._var_prefix)
         grid.addLayout(mid, 2)
 
         right = QFormLayout()
@@ -762,6 +780,7 @@ class ImportEditor(QWidget):
             subject_namespace=str(self._id_ns.currentData() or "auto"),
             unknown_subjects=str(self._unknown.currentData() or "auto"),
             uid_prefix=self._uid_prefix.text().strip() or "S",
+            variable_prefix=self._var_prefix.text().strip() if hasattr(self, "_var_prefix") else "",
             columns=[si.ColumnPlan(**p.to_dict()) for p in self._plans],
         )
 
@@ -1175,6 +1194,12 @@ class ImportEditor(QWidget):
             return "not imported", None
         if plan.role != "value":
             return f"{ROLE_LABELS[plan.role]} column", "blue"
+        variable_column = self._variable_column()
+        if variable_column:
+            names = self._row_variable_names()
+            return (f"values of {len(names)} variable(s) named in {variable_column}"
+                    f"{' (several value columns: each adds its own name)' if self._n_value_columns() > 1 else ''}",
+                    "green")
         if not plan.variable_id:
             return "no variable: not imported", "orange"
         from nvitk.db.storage import normalize_variable_id
@@ -1222,6 +1247,9 @@ class ImportEditor(QWidget):
         # One list model shared by every row's variable combo (a wide sheet has hundreds of rows).
         self._variable_model = QStringListModel([str(e["variable_id"]) for e in self._variables()], self)
         region_column = self._region_column()
+        variable_column = self._variable_column()
+        for widget in (self._var_prefix, self._var_prefix_label):
+            widget.setVisible(bool(variable_column))
         for row, plan in enumerate(self._plans):
             item = QTableWidgetItem(plan.column)
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
@@ -1240,6 +1268,10 @@ class ImportEditor(QWidget):
             var.setModel(self._variable_model)
             var.setCurrentText(plan.variable_id)
             var.setEnabled(is_value)
+            if is_value and variable_column:
+                var.lineEdit().setPlaceholderText(f"from {variable_column}")
+                var.setToolTip(f"Each row's variable comes from the column {variable_column}; a variable here only "
+                               "fills rows that name none")
             var.lineEdit().editingFinished.connect(
                 lambda c=plan.column, w=var: self._edit_field(c, "variable_id", w.currentText()))
             var.activated.connect(lambda _i, c=plan.column, w=var: self._edit_field(c, "variable_id", w.currentText()))
@@ -1289,20 +1321,50 @@ class ImportEditor(QWidget):
             table.setItem(row, P_STATUS, status)
         table.resizeColumnToContents(P_COLUMN)
         table.resizeColumnToContents(P_ROLE)
-        n_values = len([p for p in self._plans if p.role == "value" and p.variable_id])
+        n_values = (self._n_value_columns() if variable_column
+                    else len([p for p in self._plans if p.role == "value" and p.variable_id]))
         subject = next((p.column for p in self._plans if p.role == "subject"), None)
         region_text = ""
+        if variable_column:
+            names = self._row_variable_names()
+            prefix = self._var_prefix.text().strip()
+            from nvitk.db.storage import normalize_variable_id
+
+            shown = ", ".join(normalize_variable_id(f"{prefix}{n}") for n in names[:6]) + ("…" if len(names) > 6 else "")
+            region_text += f"; variables from {variable_column}: {len(names)} ({shown})"
         if self.kind() == "image":
-            region_text = (f"; region column: {region_column} ({self._region_count_text()})" if region_column
-                           else "; regions: per column (or mark a column as Region for one row per region)")
+            qualifiers = [f"{word} from {c}" for word, c in
+                          (("side", self._role_column("side")), ("variant", self._role_column("region_variant"))) if c]
+            region_text += (f"; region column: {region_column}{' + ' + ', '.join(qualifiers) if qualifiers else ''}"
+                            f" ({self._region_count_text()})" if region_column
+                            else "; regions: per column (or mark a column as Region for one row per region)")
         self._plan_hint.setText(
             f"{n_values} value column(s); subject id column: {subject or 'none (mark one)'}"
             f"{self._subject_match_text(subject)}{region_text}. Dataset: {self._catalog.get('root', '…')}")
         self._building = False
 
     def _roles(self) -> list[str]:
-        """The roles a column can take for the current kind (region / frame only for images)."""
-        return [r for r in si.ROLES if self.kind() == "image" or r not in si.IMAGE_ROLES]
+        """The roles a column can take for the current kind (region / side / frame only for images,
+        no per-row variable for a subject registry)."""
+        return [r for r in si.ROLES if (self.kind() == "image" or r not in si.IMAGE_ROLES)
+                and not (self.kind() == "subjects" and r == "variable")]
+
+    def _role_column(self, role: str) -> str | None:
+        return next((p.column for p in self._plans if p.role == role), None)
+
+    def _variable_column(self) -> str | None:
+        """The column naming each row's variable (long sheets), if one is marked."""
+        return None if self.kind() == "subjects" else self._role_column("variable")
+
+    def _n_value_columns(self) -> int:
+        return len([p for p in self._plans if p.role == "value"])
+
+    def _row_variable_names(self) -> list[str]:
+        column = self._variable_column()
+        frame = self._frame
+        if not column or frame is None or column not in frame.columns:
+            return []
+        return [str(v) for v in frame[column].dropna().astype(str).str.strip().unique() if str(v)]
 
     def _region_column(self) -> str | None:
         """The column naming each row's region (image sheets in long form), if one is marked."""
@@ -1312,12 +1374,27 @@ class ImportEditor(QWidget):
             next((p.column for p in self._plans if p.role == "region_label"), None)
 
     def _row_region_keys(self) -> dict[str, str]:
-        """:func:`~nvitk.db.staged_import.region_key` → raw value of the region column's values."""
+        """:func:`~nvitk.db.staged_import.region_key` → name of the regions the rows name: the region
+        column's values, with the side before and the variant after them when those columns are
+        marked (``left_precuneus``, ``Left_MCA_8``)."""
         column = self._region_column()
         frame = self._frame
         if not column or frame is None or column not in frame.columns:
             return {}
-        return {si.region_key(v): str(v) for v in frame[column].dropna().astype(str).str.strip().unique() if str(v)}
+        roles = tuple((p.column, p.role) for p in self._plans if p.role in si.IMAGE_ROLES)
+        signature = (id(frame), len(frame), roles)
+        cached = getattr(self, "_region_keys_cache", None)
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        inputs = si.row_region_inputs(frame, self.plan())
+        if inputs.side is None and inputs.variant is None:
+            out = {si.region_key(v): str(v) for v in frame[column].dropna().astype(str).str.strip().unique() if str(v)}
+        else:
+            _ids, _labels, names = si.compose_regions(inputs.region, inputs.label, inputs.side, inputs.variant, None,
+                                                      variant_name=inputs.variant_name)
+            out = {si.region_key(n): n for n in names}
+        self._region_keys_cache = (signature, out)
+        return out
 
     def _known_region_keys(self, variable: str | None = None) -> set[str]:
         """Keys of the regions the dataset has (for *variable*, or any of this modality)."""
@@ -1449,6 +1526,7 @@ class ImportEditor(QWidget):
             self._pipeline.setCurrentText(plan.pipeline_id)
         self._pipeline_default.setChecked(plan.make_default_pipeline)
         self._visit.setCurrentText(plan.visit_id)
+        self._var_prefix.setText(plan.variable_prefix)
         self._mode.setCurrentIndex(max(self._mode.findData(plan.mode), 0))
         self._batch.clear()
         self._batch.setPlaceholderText(f"new batch id (the recipe's last: {plan.batch_id})")

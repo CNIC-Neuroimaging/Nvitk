@@ -52,6 +52,29 @@
       "frame_index",
       "frame"
     ],
+    "side": [
+      "side",
+      "hemisphere",
+      "hemi",
+      "laterality",
+      "lateralidad",
+      "lado"
+    ],
+    "region_variant": [
+      "smoothing",
+      "smooth",
+      "kernel",
+      "fwhm",
+      "suavizado"
+    ],
+    "variable": [
+      "measurement",
+      "measure",
+      "metric",
+      "medida",
+      "variable",
+      "variable_id"
+    ],
     "namespace_exact": [
       "subject_uid",
       "subject_id",

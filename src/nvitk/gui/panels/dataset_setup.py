@@ -22,6 +22,9 @@ Nothing has to be configured by hand first. A dataset keeps what it learns in it
    ``4dflow_v1``, morphometrics as ``tof_morpho_v1``, each folder matched to its subject by any id
    it has; :func:`nvitk.pipes.qvtpy.sync_measurements.sync_results`), and upload the eICAB / qvtpy
    result folders to each subject's XNAT session (:func:`~nvitk.pipes.qvtpy.util.io.xnat_upload.run_xnat_upload`).
+8. **Delete measurements**: delete rows by conditions (``modality = asl``, a variable, a source
+   file…), after a preview and with a backup of the table
+   (:mod:`nvitk.gui.panels.measurement_prune`).
 """
 
 from __future__ import annotations
@@ -147,6 +150,7 @@ class DatasetSetupPanel(QWidget):
         root.addWidget(self._build_measurements())
         root.addWidget(self._build_sources())
         root.addWidget(self._build_results())
+        root.addWidget(self._build_prune())
         root.addStretch(1)
 
         from nvitk.gui.core.dataset_root import dataset_bus
@@ -539,6 +543,8 @@ class DatasetSetupPanel(QWidget):
     def refresh(self) -> None:
         from nvitk.db.config import dataset_config, xnat_rules
 
+        if getattr(self, "_prune", None) is not None:
+            self._prune.refresh()
         lines = []
         try:
             from nvitk.gui.core.dataset_root import current_root
@@ -680,6 +686,15 @@ class DatasetSetupPanel(QWidget):
         self._results_text = hint_label("")
         self._results_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         box.add(self._results_text)
+        return box
+
+    # 8 · delete measurements
+    def _build_prune(self) -> QWidget:
+        from nvitk.gui.panels.measurement_prune import MeasurementPruneWidget
+
+        box = _step("8 · Delete measurements", "trash", "red", "setup.prune")
+        self._prune = MeasurementPruneWidget(box)
+        box.add(self._prune)
         return box
 
     def _results_folder(self) -> Path | None:

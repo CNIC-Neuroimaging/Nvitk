@@ -73,6 +73,12 @@ class DatasetConfig:
     region_columns: list[str] = field(default_factory=list)
     region_label_columns: list[str] = field(default_factory=list)
     frame_columns: list[str] = field(default_factory=list)
+    #: Long sheets: the column giving a region's side (``left`` / ``right``, folded into the region
+    #: id as ``left_precuneus``), its variant (a smoothing kernel: ``left_mca_8``), and the column
+    #: naming each row's variable (``measurement`` = GrayVol, ThickAvg…).
+    side_columns: list[str] = field(default_factory=list)
+    region_variant_columns: list[str] = field(default_factory=list)
+    variable_columns: list[str] = field(default_factory=list)
     plaque_source_filename: str = ""
     source: str = ""
 
@@ -158,6 +164,9 @@ def _parse(doc: Mapping[str, Any], source: str = "") -> DatasetConfig:
         region_columns=_names(ids, "region"),
         region_label_columns=_names(ids, "region_label"),
         frame_columns=_names(ids, "frame"),
+        side_columns=_names(ids, "side"),
+        region_variant_columns=_names(ids, "region_variant"),
+        variable_columns=_names(ids, "variable"),
         plaque_source_filename=str(doc.get("plaque_source_filename") or ""),
         source=source,
     )
@@ -273,7 +282,8 @@ def _add_name(names: list[str], name: str) -> bool:
 
 
 #: Column roles whose names an import teaches ``id_columns``.
-LEARNED_ROLES = ("subject", "session", "visit", "date", "region", "region_label", "frame")
+LEARNED_ROLES = ("subject", "session", "visit", "date", "region", "region_label", "frame", "side",
+                 "region_variant", "variable")
 
 
 def record_import(
@@ -294,8 +304,8 @@ def record_import(
 ) -> Path:
     """Teach the dataset's ``dataset.json`` what an import showed, creating the file if needed.
 
-    *roles* maps the sheet's subject / session / visit / date column (images: also the region,
-    region label and frame columns) to its role: each name joins
+    *roles* maps the sheet's subject / session / visit / date / variable-name column (images: also
+    the region, region label, side, region variant and frame columns) to its role: each name joins
     that role's candidates, so the next sheet naming its columns the same way is mapped without
     help. *identifier_columns* (a registry's id columns) join ``namespace_exact``. The import is
     recorded under ``sources`` (one entry per file, sheet and kind, updated in place)."""

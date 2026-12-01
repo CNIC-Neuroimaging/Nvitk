@@ -72,6 +72,24 @@
           "items": {
             "type": "string"
           }
+        },
+        "side": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "region_variant": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [],

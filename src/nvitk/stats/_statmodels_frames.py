@@ -163,6 +163,98 @@ def features_for_kind(kind: str) -> list[str]:
     return []
 
 
+def kind_for_modality(modality: str) -> str:
+    """The pipeline kind of an ``image_measurements`` *modality* (``4dflow`` → ``qvtpy``); a
+    modality without a kind of its own is its own kind."""
+    mod = str(modality).strip().lower()
+    return next((k for k, m in KIND_MODALITY.items() if m == mod), mod)
+
+
+def modality_for_kind(kind: str) -> str:
+    """Inverse of :func:`kind_for_modality`."""
+    k = str(kind).strip().lower()
+    return KIND_MODALITY.get(k, k)
+
+
+def available_pipeline_kinds(repo: Any) -> list[tuple[str, str, int]]:
+    """``(kind, modality, n variables)`` for every modality the dataset's ``image_measurements``
+    has rows of, read from the table (:func:`nvitk.db.inventory.image_modalities`), never a fixed
+    list. Empty when the table is missing or unreadable."""
+    try:
+        from nvitk.db.inventory import image_modalities
+
+        found = image_modalities(repo)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Could not list image modalities: %s", exc)
+        return []
+    order = list(KIND_MODALITY.values())
+    found.sort(key=lambda mn: (order.index(mn[0]) if mn[0] in order else len(order), mn[0]))
+    return [(kind_for_modality(m), m, n) for m, n in found]
+
+
+def available_features(repo: Any, kind: str, pipeline: str | None = None) -> list[str]:
+    """The ``variable_id``s of *kind*'s modality that ``image_measurements`` holds (under
+    *pipeline*, default: the catalog default when it has rows), read from the table. Known features
+    keep the order of :func:`features_for_kind` (most-used first), the rest follow by name.
+    Subject-level annotations (``cow_config``…), which have no region, are left out: they are
+    offered as covariates instead. Falls back to :func:`features_for_kind` when the table cannot be
+    read."""
+    try:
+        from nvitk.db.inventory import image_variables
+
+        frame = image_variables(repo, modality_for_kind(kind), pipeline)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Could not list %s variables: %s", kind, exc)
+        return features_for_kind(kind)
+    present = [str(v) for v in frame["variable_id"]]
+    skip = set(subject_image_annotation_columns(repo)) if present else set()
+    known = [f for f in features_for_kind(kind) if f in present]
+    rest = sorted(v for v in present if v not in set(known))
+    return [v for v in (*known, *rest) if v not in skip]
+
+
+def measurement_region_sets(repo: Any, kind: str, feature: str, pipeline: str | None = None) -> list[Any]:
+    """The region sets (atlas / smoothing variant) a measurement is published over:
+    :func:`nvitk.db.inventory.region_sets` for *kind*'s modality and the resolved *feature*."""
+    try:
+        from nvitk.db.inventory import region_sets
+
+        return region_sets(repo, modality_for_kind(kind), resolve_feature_id(feature), _pipeline_selector(pipeline))
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Could not list region sets for %s: %s", feature, exc)
+        return []
+
+
+#: Region-set key meaning "every region the measurement has", whatever its sets.
+ALL_REGIONS = "*"
+
+
+def _pipeline_selector(pipeline: str | None) -> str | None:
+    raw = str(pipeline or "").strip()
+    return None if not raw or raw.lower() in {"latest", "default", "current", "last"} else raw
+
+
+def resolve_measurement_regions(repo: Any, kind: str, feature: str, pipeline: str | None,
+                                atlas: str | None) -> tuple[list[str] | None, str]:
+    """``(region ids to load, description)`` for a measurement's region set *atlas*.
+
+    ``None`` loads every region: for :data:`ALL_REGIONS`, or when the measurement has one set.
+    Without *atlas* (or with one no set answers to) and several sets, the first set is used, so
+    a Desikan parcel and a vascular territory never end up levels of one factor by default."""
+    from nvitk.db.inventory import resolve_region_set
+
+    sets = measurement_region_sets(repo, kind, feature, pipeline)
+    if str(atlas or "").strip() == ALL_REGIONS or len(sets) <= 1:
+        return None, ""
+    chosen = resolve_region_set(sets, atlas)
+    if chosen is None:
+        chosen = sets[0]
+        if atlas:
+            log.warning("%s: region set %r not found; using %s. Sets: %s.", feature, atlas, chosen.label,
+                        "; ".join(s.label for s in sets))
+    return list(chosen.region_ids), chosen.label
+
+
 def feature_family(kind: str, variable_id: str) -> str:
     """Return ``vessel`` / ``tree`` / ``region`` for grouping UI defaults."""
     vid = resolve_feature_id(variable_id)
@@ -258,7 +350,7 @@ _HEMISPHERE_CANONICAL: dict[str, str] = {
 }
 
 # ASL region ids carry the smoothing kernel as a suffix (``left_mca_8``, ``watershed_0``).
-_ASL_SMOOTHING_SUFFIX_RE = re.compile(r"_(0|8|12)$")
+_ASL_SMOOTHING_SUFFIX_RE = re.compile(r"_\d+$")
 
 
 def _canonical_hemisphere_key(token: str) -> str:
@@ -309,33 +401,23 @@ def available_region_ids(
     pipeline_kind: str,
     feature: str,
     pipeline: str = "latest",
+    atlas: str | None = None,
 ) -> list[str]:
     """
-    Published ``region_id``s for one measurement, for populating a region picker.
-
-    Reads ``image_measurements`` directly rather than through :meth:`DataRepo.image` so the list is
-    what the table holds: a catalog default pipeline or a cohort restriction would
-    otherwise hide regions the user can legitimately select. Never raises: an unreadable table just
-    yields an empty list, and the picker falls back to free text.
+    Published ``region_id``s for one measurement (in region set *atlas* when given), for a region
+    picker. Read from the table's inventory, not through :meth:`DataRepo.image`, so a cohort
+    restriction cannot hide regions. Never raises: an unreadable table yields an empty list, and
+    the picker falls back to free text.
     """
-    variable_id = resolve_feature_id(feature)
-    try:
-        frame = repo.get("image_measurements", cohort_id=False)
-    except Exception as exc:
-        log.debug("Could not list regions for %s: %s", variable_id, exc)
-        return []
-    if frame is None or frame.empty or "variable_id" not in frame.columns:
-        return []
-
-    rows = frame.loc[frame["variable_id"].astype(str) == variable_id]
-    wanted = str(pipeline).strip().lower()
-    if wanted not in {"", "latest", "any", "default", "current", "last"} and "pipeline_id" in rows.columns:
-        selected = rows.loc[rows["pipeline_id"].astype(str) == str(pipeline)]
-        if not selected.empty:
-            rows = selected
-    if rows.empty or "region_id" not in rows.columns:
-        return []
-    return sorted({str(r) for r in rows["region_id"].dropna().unique()})
+    if atlas:
+        try:
+            ids, _ = resolve_measurement_regions(repo, pipeline_kind, feature, pipeline, atlas)
+        except Exception:  # noqa: BLE001
+            ids = None
+        if ids:
+            return sorted(ids)
+    sets = measurement_region_sets(repo, pipeline_kind, feature, pipeline)
+    return sorted({r for rs in sets for r in rs.region_ids})
 
 
 def t1_region_to_hemisphere_pair_key(region_id: str) -> str:
@@ -433,7 +515,11 @@ def assign_group_key(
 
         kind = str(kind).strip().lower()
         if kind == "asl":
-            return asl_region_id_to_territory(rid) or "Unmapped"
+            # The territory table is keyed by the smoothing-8 ids; a parcel of another kernel, or one
+            # imported without its kernel (``left_mca``), lies in the same territory.
+            return (asl_region_id_to_territory(rid)
+                    or asl_region_id_to_territory(_ASL_SMOOTHING_SUFFIX_RE.sub("", rid) + "_8")
+                    or "Unmapped")
         vessel = qvtpy_vessel_of_branch(rid)  # a branch (LMCA_M2-a) lies in its vessel's territory
         return REGION_TO_TERRITORY_FLOW.get(vessel) or REGION_TO_TERRITORY_FLOW.get(
             vessel.lower(), "Unmapped"
@@ -865,9 +951,9 @@ def build_feature_territory_frame(
     from nvitk.stats._hemodynamic_frames import aggregate_territory_measurements
 
     kind = str(pipeline_kind).strip().lower()
-    modality = KIND_MODALITY.get(kind)
-    if modality is None:
-        raise ValueError(f"Unknown pipeline kind {pipeline_kind!r}.")
+    if not kind:
+        raise ValueError("No pipeline kind.")
+    modality = modality_for_kind(kind)
 
     variable_id = resolve_feature_id(feature)
     # ``latest`` is only an alias on some pipelines (e.g. 4dflow_v1). Treat it as
@@ -884,9 +970,18 @@ def build_feature_territory_frame(
         "variables": [variable_id],
         "wide": False,
     }
-    atlas_sel = atlas_for_request(kind, variable_id, atlas)
-    if atlas_sel:
-        image_kwargs["atlas"] = atlas_sel
+    # The region set (atlas, smoothing variant) is read from the table, not from fixed presets.
+    set_regions, atlas_sel = resolve_measurement_regions(repo, kind, variable_id, pipeline_sel, atlas)
+    if set_regions and regions:
+        # Regions named explicitly win over the set when the set has none of them: whole-brain
+        # scalars published by two files (eTIV) end up in whichever file wrote them last.
+        named = {_region_match_key(r) for r in regions if str(r).strip()}
+        if not named & {_region_match_key(r) for r in set_regions}:
+            log.info("%s: none of %s is in region set %s; looking in every set.", variable_id, list(regions), atlas_sel)
+            set_regions, atlas_sel = None, ""
+    if set_regions:
+        image_kwargs["regions"] = set_regions
+        log.info("%s: region set %s.", variable_id, atlas_sel)
 
     image = repo.image(**image_kwargs)
     if image is None or image.empty:
@@ -894,7 +989,7 @@ def build_feature_territory_frame(
         raise ValueError(
             f"No {modality!r} image measurements for variable={variable_id!r} "
             f"(pipeline={pipe_txt!r}"
-            + (f", atlas={atlas_sel!r}" if atlas_sel else "")
+            + (f", region set {atlas_sel!r}" if atlas_sel else "")
             + ")."
         )
 
@@ -2103,7 +2198,14 @@ __all__ = [
     "TOF_FEATURES",
     "MeasurementSpec",
     "assign_group_key",
+    "ALL_REGIONS",
     "atlas_for_request",
+    "available_features",
+    "available_pipeline_kinds",
+    "kind_for_modality",
+    "measurement_region_sets",
+    "modality_for_kind",
+    "resolve_measurement_regions",
     "build_feature_territory_frame",
     "build_long_analysis_frame",
     "build_multi_feature_analysis_frame",

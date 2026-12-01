@@ -30,7 +30,7 @@ neither has to exist when a dataset is created: the GUI's **Dataset & XNAT setup
 
 | File | Grown by |
 |---|---|
-| `catalog/dataset.json` | Every spreadsheet import: the column names that held the subject / visit / session / date (image sheets in long form: also the region / territory, its label and the frame), the registry's identifier columns, the default visit, and one `sources` entry per imported file with its recipe (so **Re-import…** can bring a newer delivery in the same way). |
+| `catalog/dataset.json` | Every spreadsheet import: the column names that held the subject / visit / session / date and, in long sheets, each row's variable name (`measurement`); image sheets in long form also the region / territory, its label, its side (laterality), its variant (smoothing kernel) and the frame, the registry's identifier columns, the default visit, and one `sources` entry per imported file with its recipe (so **Re-import…** can bring a newer delivery in the same way). |
 | `catalog/xnat_rules.json` | Every XNAT refresh (a new project is added with its visit, cohort and rule set) and the scan-mapping editor (rules made from the series descriptions a refresh met; those are kept in `catalog/xnat_series.json`). |
 
 Without them nvitk uses packaged defaults: generic identifier column names, and no projects or

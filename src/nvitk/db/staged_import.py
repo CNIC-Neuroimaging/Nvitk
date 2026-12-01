@@ -56,15 +56,28 @@ UNKNOWN_LABELS = {
     "skip": "Skip their rows",
 }
 
-#: What a column can be. ``region`` / ``region_label`` / ``frame`` are for image sheets in long
-#: form: one row per subject and region (territory, vessel, ROI…), or per region and frame.
-ROLES = ("value", "subject", "session", "visit", "date", "region", "region_label", "frame", "skip")
+#: What a column can be. ``variable`` names each row's variable in long sheets (one row per
+#: subject and measurement: ``measurement`` = GrayVol, ThickAvg…, the number in a value column).
+#: ``region`` / ``region_label`` / ``side`` / ``region_variant`` / ``frame`` are for image sheets in
+#: long form: one row per subject and region (territory, vessel, ROI…), its side when the region
+#: column leaves it out (``left`` + ``precuneus`` → ``left_precuneus``), its variant (a smoothing
+#: kernel: ``Left_MCA`` + ``8`` → ``left_mca_8``), or per region and frame.
+ROLES = ("value", "subject", "session", "visit", "date", "variable", "region", "region_label", "side",
+         "region_variant", "frame", "skip")
 
 #: Roles one column at most may have.
-SINGLE_ROLES = ("subject", "session", "visit", "date", "region", "region_label", "frame")
+SINGLE_ROLES = ("subject", "session", "visit", "date", "variable", "region", "region_label", "side",
+                "region_variant", "frame")
 
 #: Roles that only mean something for image measurements.
-IMAGE_ROLES = ("region", "region_label", "frame")
+IMAGE_ROLES = ("region", "region_label", "side", "region_variant", "frame")
+
+#: Side values folded into the region id; anything else not blank becomes its own prefix.
+SIDE_VALUES = {
+    "left": ("left", "l", "lh", "izq", "izquierda", "izquierdo", "i"),
+    "right": ("right", "r", "rh", "der", "derecha", "derecho", "d"),
+    "": ("", "none", "na", "n/a", "nan", "-", "both", "bilateral", "bh", "ambos", "ambas", "global"),
+}
 
 #: Write modes (see the module docstring).
 MODES = ("replace", "missing_only", "keep_both")
@@ -259,6 +272,10 @@ class ImportPlan:
     unknown_subjects: str = "auto"
     #: Registry imports: the prefix of generated uids when no column gives them.
     uid_prefix: str = "S"
+    #: Long sheets with a Variable column: put before each row's variable name (``t1_`` makes
+    #: ``GrayVol`` the variable ``t1_grayvol``), so measurement names cannot collide with another
+    #: modality's variables.
+    variable_prefix: str = ""
     columns: list[ColumnPlan] = field(default_factory=list)
 
     @property
@@ -308,6 +325,9 @@ def _candidates(repo: Any = None) -> dict[str, list[str]]:
         "region": list(cfg.region_columns),
         "region_label": list(cfg.region_label_columns),
         "frame": list(cfg.frame_columns),
+        "side": list(cfg.side_columns),
+        "region_variant": list(cfg.region_variant_columns),
+        "variable": list(cfg.variable_columns),
         "clinical_meta": list(cfg.clinical_metadata_columns),
     }
 
@@ -319,6 +339,10 @@ def _first(columns: list[str], candidates: list[str]) -> str | None:
         if hit is not None:
             return hit
     return None
+
+
+#: Column names that are an identifier whatever their values look like.
+_ID_NAMES = frozenset({"id", "codigo", "code", "sujeto"})
 
 
 def guess_plan(df: pd.DataFrame, kind: str, *, repo: Any = None, source_name: str = "") -> list[ColumnPlan]:
@@ -333,7 +357,7 @@ def guess_plan(df: pd.DataFrame, kind: str, *, repo: Any = None, source_name: st
     columns = [str(c) for c in df.columns]
     cands = _candidates(repo)
     roles: dict[str, str] = {}
-    for role in ("subject", "session", "visit", "date", *(IMAGE_ROLES if kind == "image" else ())):
+    for role in ("subject", "session", "visit", "date", "variable", *(IMAGE_ROLES if kind == "image" else ())):
         hit = _first([c for c in columns if c not in roles], cands[role])
         if hit is not None:
             roles[hit] = role
@@ -347,7 +371,7 @@ def guess_plan(df: pd.DataFrame, kind: str, *, repo: Any = None, source_name: st
         # No known subject column: the first identifier-like one (``codigo``, ``ID``...) is taken.
         hit = next((c for c in columns if c not in roles and _is_identifier_column(c)), None)
         if hit is None:
-            hit = next((c for c in columns if c not in roles and normalize_variable_id(c) in {"id", "codigo", "code", "sujeto"}), None)
+            hit = next((c for c in columns if c not in roles and normalize_variable_id(c) in _ID_NAMES), None)
         if hit is not None:
             roles[hit] = "subject"
     meta = {normalize_variable_id(c) for c in cands["clinical_meta"]} if kind == "image" else set()
@@ -367,12 +391,17 @@ def guess_plan(df: pd.DataFrame, kind: str, *, repo: Any = None, source_name: st
         got = catalog.resolve_variable_ids([name], domain=domain)[0]
         return got if got in known else None
 
+    long_sheet = "variable" in roles.values()
     plans: list[ColumnPlan] = []
     for column in columns:
         if column in roles:
             plans.append(ColumnPlan(column, role=roles[column]))
             continue
-        skip = column.startswith("Unnamed:") or _is_identifier_column(column) or normalize_variable_id(column) in meta
+        skip = (column.startswith("Unnamed:") or _is_identifier_column(column) or normalize_variable_id(column) in meta
+                or normalize_variable_id(column) in _ID_NAMES)
+        if not skip and long_sheet:
+            # One row per measurement: the numbers are the values; a text column is a label or an id.
+            skip = pd.to_numeric(df[column], errors="coerce").notna().sum() < 0.5 * df[column].notna().sum()
         if skip:
             plans.append(ColumnPlan(column, role="skip"))
             continue
@@ -546,50 +575,166 @@ def region_vocabulary(repo: Any, modality: str = "") -> dict[str, tuple[str, str
     return out
 
 
-def _row_regions(df: pd.DataFrame, plan: ImportPlan, regions: dict[str, tuple[str, str]] | None
-                 ) -> tuple[pd.Series | None, pd.Series | None, int]:
-    """``(region_id, region_label, n new)`` per row from the plan's region / region-label columns:
-    a value naming a region the dataset has (any spelling) takes that region's id, a new one is
-    normalised like a variable id (``L ICA`` → ``l_ica``) and labelled with the raw value."""
+def side_token(value: Any) -> str:
+    """A side value as it goes into a region id: ``L`` / ``lh`` / ``Izquierda`` → ``left``, ``R`` /
+    ``rh`` → ``right``, blank / ``both`` / ``bilateral`` → ``""`` (the region keeps its bare name,
+    like eTIV or a whole-brain scalar), anything else normalised (``bh`` stays ``bh``)."""
+    if value is None or (not isinstance(value, str) and pd.isna(value)):
+        return ""
+    text = str(value).strip().lower()
+    for side, spellings in SIDE_VALUES.items():
+        if text in spellings:
+            return side
+    return normalize_variable_id(text) or text
+
+
+@dataclass
+class RowRegions:
+    """The per-row region inputs of a long image sheet (each ``None`` when no column has the role)."""
+
+    region: pd.Series | None = None
+    label: pd.Series | None = None
+    side: pd.Series | None = None
+    variant: pd.Series | None = None
+    #: The variant column's name, for labels: ``Left_MCA (smoothing 8)``.
+    variant_name: str = ""
+
+    @property
+    def active(self) -> bool:
+        return any(s is not None for s in (self.region, self.label, self.side, self.variant))
+
+
+def row_region_inputs(df: pd.DataFrame, plan: ImportPlan) -> RowRegions:
+    """The plan's Region / Region label / Side / Region variant columns read from *df*."""
     region_col, label_col = plan.role_column("region"), plan.role_column("region_label")
-    if region_col is None and label_col is None:
-        return None, None, 0
-    raw = _string_column(df, region_col or label_col)
-    labels = _string_column(df, label_col) if label_col else raw
+    side_col, variant_col = plan.role_column("side"), plan.role_column("region_variant")
+    out = RowRegions(variant_name=str(variant_col or ""))
+    if region_col or label_col:
+        out.region = _string_column(df, region_col or label_col)
+        out.label = _string_column(df, label_col) if label_col else None
+    if side_col:
+        out.side = _string_column(df, side_col).map(side_token).astype("string").fillna("")
+    if variant_col:
+        out.variant = _string_column(df, variant_col).fillna("")
+    return out
+
+
+def compose_regions(raw: pd.Series, labels: pd.Series | None, side: pd.Series | None, variant: pd.Series | None,
+                    regions: dict[str, tuple[str, str]] | None, *, variant_name: str = ""
+                    ) -> tuple[pd.Series, pd.Series, list[str]]:
+    """``(region_id, region_label, new region names)`` per row.
+
+    The region (*raw*), its side and its variant make one name (``left`` + ``precuneus`` →
+    ``left_precuneus``; ``Left_MCA`` + ``8`` → ``Left_MCA_8``). A name the dataset has under any
+    spelling (*regions*, :func:`region_vocabulary`) takes that region's id and label; a new one is
+    normalised like a variable id and labelled from the label column (or the raw name), with the
+    side before it and the variant after it (``Left_MCA (smoothing 8)``). Rows with no region get
+    none, whatever their side."""
+    n = len(raw)
+    blank = pd.Series([""] * n, index=raw.index, dtype="string")
+    parts = pd.DataFrame({
+        "r": raw.astype("string").fillna("\0").values,
+        "l": (labels if labels is not None else raw).astype("string").fillna("\0").values,
+        "s": (side if side is not None else blank).astype("string").fillna("").values,
+        "v": (variant if variant is not None else blank).astype("string").fillna("").values,
+    })
     vocab = regions or {}
-    ids: dict[str, str] = {}
-    names: dict[str, str] = {}
-    n_new = 0
-    for value in raw.dropna().unique():
-        hit = vocab.get(region_key(value))
+    word = (variant_name or "variant").strip()
+    lookup: dict[tuple[str, str, str, str], tuple[Any, Any]] = {}
+    new: list[str] = []
+    for r, lab, sd, v in parts.drop_duplicates().itertuples(index=False):
+        if r == "\0":
+            lookup[(r, lab, sd, v)] = (pd.NA, pd.NA)
+            continue
+        composed = "_".join(p for p in (sd, r, v) if p)
+        base = lab if lab != "\0" else r
+        built = f"{sd} {base}" if sd else base
+        if v:
+            built = f"{built} ({word} {v})"
+        hit = vocab.get(region_key(composed))
         if hit is not None:
-            ids[value], names[value] = hit
+            lookup[(r, lab, sd, v)] = (hit[0], (lab if lab != "\0" and labels is not None and not (sd or v) else None)
+                                       or hit[1] or built)
         else:
-            ids[value], names[value] = normalize_variable_id(str(value)) or str(value), str(value)
-            n_new += 1
-    region_ids = raw.map(lambda v: ids.get(v, pd.NA) if not pd.isna(v) else pd.NA).astype("string")
-    known_labels = raw.map(lambda v: names.get(v) or pd.NA if not pd.isna(v) else pd.NA).astype("string")
-    region_labels = labels.where(labels.notna(), known_labels) if label_col else known_labels
-    return region_ids, region_labels.astype("string"), n_new
+            lookup[(r, lab, sd, v)] = (normalize_variable_id(composed) or composed, built)
+            new.append(composed)
+    keys = list(zip(parts["r"], parts["l"], parts["s"], parts["v"]))
+    ids = pd.Series([lookup[k][0] for k in keys], index=raw.index, dtype="string")
+    names = pd.Series([lookup[k][1] for k in keys], index=raw.index, dtype="string")
+    return ids, names, sorted(set(new))
+
+
+def variable_vocabulary(repo: Any, domain: str) -> dict[str, str]:
+    """The catalog's *domain* variables by every name they go by (id, alias, source column,
+    label), keyed as :func:`region_key`: a long sheet's per-row variable name that is one of them
+    takes its id."""
+    catalog = getattr(repo, "catalog", None)
+    if catalog is None:
+        return {}
+    try:
+        entries = catalog.variable_entries(domain=domain)
+    except Exception:  # noqa: BLE001
+        return {}
+    out: dict[str, str] = {}
+    for entry in entries:
+        vid = str(entry.get("variable_id") or "")
+        if not vid:
+            continue
+        out.setdefault(region_key(vid), vid)
+    for entry in entries:
+        vid = str(entry.get("variable_id") or "")
+        names = [entry.get("source_column"), entry.get("label"), *(entry.get("aliases") or [])]
+        for name in names:
+            if name and region_key(name):
+                out.setdefault(region_key(name), vid)
+    return out
+
+
+def row_variables(df: pd.DataFrame, plan: ImportPlan, variables: dict[str, str] | None
+                  ) -> tuple[pd.Series | None, dict[str, str]]:
+    """``(variable_id per row, {variable_id: name in the sheet})`` from the plan's Variable column,
+    or ``(None, {})`` without one. Each name gets ``plan.variable_prefix`` first; a name the catalog
+    knows (*variables*, :func:`variable_vocabulary`) takes that variable's id, others are normalised
+    (``GrayVol`` → ``grayvol``, with prefix ``t1_`` → ``t1_grayvol``)."""
+    column = plan.role_column("variable")
+    if column is None or column not in df.columns:
+        return None, {}
+    names = _string_column(df, column)
+    prefix = (plan.variable_prefix or "").strip()
+    vocab = variables or {}
+    ids: dict[str, str] = {}
+    shown: dict[str, str] = {}
+    for name in names.dropna().unique():
+        full = f"{prefix}{name}" if prefix else str(name)
+        vid = vocab.get(region_key(full)) or normalize_variable_id(full) or full
+        ids[name] = vid
+        shown.setdefault(vid, str(name))
+    return names.map(lambda v: ids.get(v, pd.NA) if not pd.isna(v) else pd.NA).astype("string"), shown
 
 
 def build_rows(df: pd.DataFrame, plan: ImportPlan, *, index: Any = None,
-               regions: dict[str, tuple[str, str]] | None = None
+               regions: dict[str, tuple[str, str]] | None = None,
+               variables: dict[str, str] | None = None,
                ) -> tuple[pd.DataFrame, list[dict[str, Any]], list[str]]:
     """The measurement rows, variable entries and problems for *df* under *plan* (nothing written).
 
     With *index* (the dataset's :class:`~nvitk.db.subjects.SubjectIndex`) the subject column is
     resolved to ``subject_uid`` (:func:`resolve_subject_column`); without, its values are taken as
-    they are. Image sheets in long form name each row's region in a *Region* column (a column's
-    own region, from :func:`split_names`, applies to rows that leave it empty); *regions*
-    (:func:`region_vocabulary`) lets a differently spelled region join the one the dataset has."""
+    they are. Image sheets in long form name each row's region in a *Region* column, with its side
+    and variant in their own columns when the region leaves them out (:func:`compose_regions`; a
+    column's own region, from :func:`split_names`, applies to rows that leave it empty); *regions*
+    (:func:`region_vocabulary`) lets a differently spelled region join the one the dataset has.
+    Sheets with one row per measurement name its variable in a *Variable* column
+    (:func:`row_variables`; *variables* is :func:`variable_vocabulary`)."""
     from nvitk.db.importers import _parse_datetime_series
 
     problems: list[str] = []
+    df = df.reset_index(drop=True)  # filtered tables keep gaps in their index; every series here is positional
     subject_col = plan.role_column("subject")
     if subject_col is None or subject_col not in df.columns:
         return pd.DataFrame(), [], ["No subject column: mark the column holding the subject ids as Subject."]
-    values = plan.value_columns()
+    row_var, var_names = row_variables(df, plan, variables) if not plan.is_registry else (None, {})
+    values = plan.value_columns() if row_var is None else [c for c in plan.columns if c.role == "value"]
     if not values:
         return pd.DataFrame(), [], ["No value columns: give at least one column a variable."]
     if plan.kind == "image" and not plan.modality.strip():
@@ -603,6 +748,12 @@ def build_rows(df: pd.DataFrame, plan: ImportPlan, *, index: Any = None,
     blank = int(subjects.isna().sum())
     if blank:
         problems.append(f"{blank} row(s) have no subject id and are skipped.")
+    if row_var is not None:
+        n_no_var = int(row_var.isna().sum())
+        if n_no_var:
+            problems.append(f"{n_no_var} row(s) name no variable"
+                            + (": they keep their column's variable." if any(c.variable_id.strip() for c in values)
+                               else " and are skipped."))
     session_codes = None
     if index is not None:
         subjects, resolution = resolve_subject_column(df, plan, index)
@@ -615,22 +766,48 @@ def build_rows(df: pd.DataFrame, plan: ImportPlan, *, index: Any = None,
         if resolution.unknown:
             problems.append(f"{len(resolution.unknown):,} unknown id(s): "
                             + ("added as new subjects." if resolution.policy == "new" else "their rows are skipped."))
-    row_region, row_region_label, frame_rows = None, None, None
+    inputs, frame_rows = RowRegions(), None
+    new_regions: set[str] = set()
+    region_cache: dict[tuple[str, str], tuple[pd.Series, pd.Series]] = {}
     if plan.kind == "image":
-        row_region, row_region_label, n_new_regions = _row_regions(df, plan, regions)
-        if row_region is not None:
-            n_blank = int(row_region.isna().sum())
+        inputs = row_region_inputs(df, plan)
+        if inputs.region is not None:
+            n_blank = int(inputs.region.isna().sum())
             if n_blank and not any(c.region_id.strip() for c in values):
                 problems.append(f"{n_blank} row(s) name no region (left without one).")
-            if n_new_regions and regions:
-                problems.append(f"{n_new_regions} region name(s) the dataset does not have yet: they start new regions.")
+        if (inputs.side is not None or inputs.variant is not None) and inputs.region is None \
+                and not any(c.region_id.strip() for c in values):
+            problems.append("A side / region variant column needs a Region column (or columns with a region).")
         frame_col = plan.role_column("frame")
         if frame_col is not None:
             frame_rows = pd.to_numeric(df[frame_col], errors="coerce").astype("Int64")
     else:
         unused = [c.column for c in plan.columns if c.role in IMAGE_ROLES]
         if unused:
-            problems.append(f"{', '.join(unused)}: region / frame columns only apply to image measurements (ignored).")
+            problems.append(f"{', '.join(unused)}: region / side / frame columns only apply to image measurements (ignored).")
+
+    def column_regions(col: ColumnPlan) -> tuple[pd.Series, pd.Series]:
+        """Region ids and labels per row for value column *col*."""
+        region = col.region_id.strip()
+        label = (col.region_label.strip() or region)
+        if not inputs.active:
+            return (pd.Series([region or pd.NA] * len(df), index=df.index, dtype="string"),
+                    pd.Series([label or pd.NA] * len(df), index=df.index, dtype="string"))
+        cached = region_cache.get((region, label))
+        if cached is None:
+            raw = inputs.region if inputs.region is not None else pd.Series([pd.NA] * len(df), index=df.index, dtype="string")
+            from_column = raw.isna()
+            raw = raw.fillna(region) if region else raw
+            labels = inputs.label
+            if labels is not None or region:
+                base = labels if labels is not None else raw
+                labels = base.where(~from_column, label or pd.NA).astype("string")
+            ids, names, created = compose_regions(raw, labels, inputs.side, inputs.variant, regions,
+                                                  variant_name=inputs.variant_name)
+            new_regions.update(created)
+            cached = region_cache[(region, label)] = (ids, names)
+        return cached
+
     date_col = plan.role_column("date")
     measured = _parse_datetime_series(df[date_col]) if date_col else pd.Series([pd.NaT] * len(df), dtype="datetime64[ns]")
     source_file = plan.source_name or "spreadsheet"
@@ -639,17 +816,25 @@ def build_rows(df: pd.DataFrame, plan: ImportPlan, *, index: Any = None,
     frames: list[pd.DataFrame] = []
     entries: list[dict[str, Any]] = []
     seen_keys: dict[tuple, str] = {}
+    several = len(values) > 1
     for col in values:
         num, text, value_kind = _values(df[col.column], col.value_kind)
-        variable_id = normalize_variable_id(col.variable_id) or col.variable_id.strip()
-        key = (variable_id, col.region_id.strip(), col.frame_index)
-        if key in seen_keys:
-            problems.append(f"Columns {seen_keys[key]} and {col.column} both feed {variable_id}"
-                            f"{' / ' + col.region_id if col.region_id else ''}: the last one wins.")
-        seen_keys[key] = col.column
+        column_var = normalize_variable_id(col.variable_id) or col.variable_id.strip()
+        if row_var is None:
+            variable_ids = pd.Series([column_var] * len(df), index=df.index, dtype="string")
+            key = (column_var, col.region_id.strip(), col.frame_index)
+            if key in seen_keys:
+                problems.append(f"Columns {seen_keys[key]} and {col.column} both feed {column_var}"
+                                f"{' / ' + col.region_id if col.region_id else ''}: the last one wins.")
+            seen_keys[key] = col.column
+        else:
+            # One value column: the row's variable is the variable. Several (mean, median…): each
+            # column's variable is appended (``grayvol_mean``) so they stay apart.
+            per_row = row_var + f"_{column_var}" if several and column_var else row_var
+            variable_ids = per_row.where(per_row.notna(), column_var or pd.NA).astype("string")
         base = {
             "subject_uid": subjects,
-            "variable_id": variable_id,
+            "variable_id": variable_ids,
             "value_num": num,
             "value_text": text,
             "unit": pd.Series([col.unit.strip() or pd.NA] * len(df), dtype="string"),
@@ -662,13 +847,7 @@ def build_rows(df: pd.DataFrame, plan: ImportPlan, *, index: Any = None,
             "measured_at": measured,
         }
         if plan.kind == "image":
-            region = col.region_id.strip()
-            region_ids = pd.Series([region or pd.NA] * len(df), dtype="string")
-            region_labels = pd.Series([(col.region_label.strip() or region) or pd.NA] * len(df), dtype="string")
-            if row_region is not None:
-                # The row's region wins; the column's own region fills rows that name none.
-                region_ids = row_region.where(row_region.notna(), region_ids).astype("string")
-                region_labels = row_region_label.where(row_region.notna(), region_labels).astype("string")
+            region_ids, region_labels = column_regions(col)
             frames_idx = (frame_rows if frame_rows is not None and col.frame_index is None
                           else pd.Series([col.frame_index if col.frame_index is not None else pd.NA] * len(df), dtype="Int64"))
             frame = pd.DataFrame({
@@ -693,31 +872,42 @@ def build_rows(df: pd.DataFrame, plan: ImportPlan, *, index: Any = None,
             n_no_visit = int(frame["visit_id"].isna().sum())
             if n_no_visit:
                 problems.append(f"{col.column}: {n_no_visit} row(s) have no visit; give a default visit.")
-        frame = frame[frame["subject_uid"].notna() & (frame["value_num"].notna() | frame["value_text"].notna())]
+        frame = frame[frame["subject_uid"].notna() & frame["variable_id"].notna()
+                      & (frame["value_num"].notna() | frame["value_text"].notna())]
         frames.append(frame)
-        entry = {
-            "variable_id": variable_id,
-            "domain": domain,
-            "table": plan.table,
-            "source_column": col.column,
-            "source_file": source_file,
-            "source_sheet": str(plan.sheet),
-            "aliases": [col.column],
-            "label": col.label.strip() or col.column,
-            "value_kind": value_kind,
-        }
-        if col.unit.strip():
-            entry["unit"] = col.unit.strip()
-        if plan.kind == "image":
-            entry["modality"] = plan.modality.strip().lower()
-        entries.append(entry)
+        for variable_id in (frame["variable_id"].dropna().unique() if row_var is not None else [column_var]):
+            variable_id = str(variable_id)
+            name = var_names.get(variable_id.removesuffix(f"_{column_var}") if several else variable_id)
+            entry = {
+                "variable_id": variable_id,
+                "domain": domain,
+                "table": plan.table,
+                # A long sheet's value column ("value") is every variable's: the row's name is this one's.
+                "source_column": name or col.column,
+                "source_file": source_file,
+                "source_sheet": str(plan.sheet),
+                "aliases": [name] if name else [col.column],
+                "label": (name if name else (col.label.strip() or col.column)),
+                "value_kind": value_kind,
+            }
+            if col.unit.strip():
+                entry["unit"] = col.unit.strip()
+            if plan.kind == "image":
+                entry["modality"] = plan.modality.strip().lower()
+            entries.append(entry)
+    if new_regions and regions:
+        problems.append(f"{len(new_regions)} region name(s) the dataset does not have yet: they start new regions.")
     rows = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     if not rows.empty:
         keys = logical_keys(plan.kind)
         dup = rows.duplicated(subset=keys, keep="last")
         if bool(dup.any()):
+            hint = ""
+            if plan.kind == "image":
+                hint = (" If the sheet has a column that tells these rows apart (a smoothing kernel, a side), "
+                        "mark it as Region variant or Side.")
             problems.append(f"{int(dup.sum())} row(s) repeat a subject/{'region' if plan.kind == 'image' else 'visit'}"
-                            "/variable already in this table: the last one is kept.")
+                            f"/variable already in this table: the last one is kept.{hint}")
             rows = rows[~dup].reset_index(drop=True)
     return rows, entries, problems
 
@@ -902,7 +1092,8 @@ def _record(repo: Any, plan: ImportPlan, recipe_name: str, rows: int, out: dict[
     from nvitk.db.config.dataset_config import record_import
 
     roles = {c.column: c.role for c in plan.columns
-             if c.role in ("subject", "session", "visit", "date") or (plan.kind == "image" and c.role in IMAGE_ROLES)}
+             if c.role in ("subject", "session", "visit", "date", "variable")
+             or (plan.kind == "image" and c.role in IMAGE_ROLES)}
     if plan.is_registry:
         roles = {}  # a registry's Subject column is the uid, not an id a measurement sheet uses
     try:
@@ -920,7 +1111,8 @@ def check_import(repo: Any, df: pd.DataFrame, plan: ImportPlan) -> ImportCheck:
     if plan.is_registry:
         return _check_registry(repo, df, plan)
     index = _subject_index(repo)
-    rows, entries, problems = build_rows(df, plan, index=index, regions=_plan_regions(repo, plan))
+    rows, entries, problems = build_rows(df, plan, index=index, regions=_plan_regions(repo, plan),
+                                         variables=_plan_variables(repo, plan))
     check = ImportCheck(rows=rows, entries=entries, problems=problems)
     if index is not None and plan.role_column("subject"):
         check.resolution = resolve_subject_column(df, plan, index)[1]
@@ -1043,7 +1235,8 @@ def apply_import(repo: Any, df: pd.DataFrame, plan: ImportPlan, *, ops: list[dic
         return _apply_registry(repo, df, plan, ops=ops, rebuild_index=rebuild_index, recipe_name=recipe_name,
                                header=header, say=say)
     index = _subject_index(repo)
-    rows, entries, problems = build_rows(df, plan, index=index, regions=_plan_regions(repo, plan))
+    rows, entries, problems = build_rows(df, plan, index=index, regions=_plan_regions(repo, plan),
+                                         variables=_plan_variables(repo, plan))
     if rows.empty:
         raise ValueError("; ".join(problems) or "Nothing to import.")
     table = plan.table
@@ -1174,9 +1367,17 @@ def load_recipe(repo: Any, name: str) -> dict[str, Any]:
 
 def _plan_regions(repo: Any, plan: ImportPlan) -> dict[str, tuple[str, str]] | None:
     """The region vocabulary an image *plan* with a region column matches against."""
-    if plan.kind != "image" or not any(c.role in ("region", "region_label") for c in plan.columns):
+    if plan.kind != "image" or not any(c.role in ("region", "region_label", "side", "region_variant")
+                                       for c in plan.columns):
         return None
     return region_vocabulary(repo, plan.modality) or None
+
+
+def _plan_variables(repo: Any, plan: ImportPlan) -> dict[str, str] | None:
+    """The variable vocabulary a *plan* with a Variable column matches its row names against."""
+    if plan.is_registry or plan.role_column("variable") is None:
+        return None
+    return variable_vocabulary(repo, plan.kind) or None
 
 
 def known_regions(repo: Any, modality: str = "") -> pd.DataFrame:
@@ -1202,7 +1403,9 @@ __all__ = [
     "NAME_PATTERNS",
     "IMAGE_ROLES",
     "ROLES",
+    "SIDE_VALUES",
     "SINGLE_ROLES",
+    "RowRegions",
     "ROW_SPECIFIC_OPS",
     "VALUE_KINDS",
     "apply_import",
@@ -1210,11 +1413,16 @@ __all__ = [
     "apply_ops",
     "build_rows",
     "check_import",
+    "compose_regions",
     "describe_op",
     "guess_plan",
     "known_regions",
     "region_key",
     "region_vocabulary",
+    "row_region_inputs",
+    "row_variables",
+    "side_token",
+    "variable_vocabulary",
     "list_recipes",
     "load_recipe",
     "logical_keys",
