@@ -1,11 +1,12 @@
 """XNAT project mapping as configuration: projects, scan classification rules, asset slots.
 
-What used to be code (``XNAT_PROJECTS``, the ``classify_scan`` regex cascade, the IA_PET_V5
-classifier, the sequence → asset-slot table, the pipeline resource maps) is a JSON document,
-``xnat_rules.json``, found by the usual configuration search (``$NVITK_XNAT_RULES`` names it
-outright). Without one, nvitk uses the packaged ``defaults/xnat_rules.json``: no projects and a
-classifier without rules, so no scan is classified until rules are configured. ``nvitk-config
-init`` seeds a generic starter.
+``<dataset>/catalog/xnat_rules.json`` belongs to the dataset and is grown from the GUI rather than
+written by hand: it does not have to exist, a project is added the first time it is refreshed from
+XNAT (:func:`ensure_project`), the series descriptions each refresh met are kept beside it
+(``xnat_series.json``, :func:`record_series`), and those no rule maps yet are offered in the
+scan-mapping editor, where one click turns them into a rule (:func:`add_rule`). Without the file
+the packaged ``defaults/xnat_rules.json`` applies: no projects and a classifier without rules.
+``$NVITK_XNAT_RULES`` names another file outright.
 
 The document, in short (``schema/xnat_rules.schema.json`` has it all)::
 
@@ -46,6 +47,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -389,7 +391,7 @@ def _parse(doc: Mapping[str, Any], source: str = "") -> XnatRules:
     }
     for pid, project in projects.items():
         if project.visit_label is not None:
-            visit_labels.setdefault(pid, project.visit_label)
+            visit_labels[pid] = project.visit_label  # the project's own label wins
     return XnatRules(
         name=str(doc.get("name") or ""),
         projects=projects,
@@ -407,11 +409,35 @@ def _parse(doc: Mapping[str, Any], source: str = "") -> XnatRules:
 
 
 # Loading
-def config_path() -> Path | None:
-    """The ``xnat_rules.json`` the configuration search finds, or ``None``."""
-    from nvitk.core import config_paths
+#: Series descriptions each refresh met, per project (dataset data, beside the rules).
+SERIES_NAME = "xnat_series.json"
 
-    return config_paths.config_file(CONFIG_NAME)
+
+def dataset_file(root: str | Path | None = None, name: str = CONFIG_NAME) -> Path:
+    """Where the dataset at *root* (default: the current one) keeps *name* (``xnat_rules.json``)."""
+    if root is None:
+        from nvitk.db.repo import resolve_dataset_root
+
+        root = resolve_dataset_root()
+    return Path(root).expanduser() / "catalog" / name
+
+
+def _env_path() -> Path | None:
+    raw = os.environ.get(ENV_VAR, "").strip()
+    return Path(raw).expanduser() if raw else None
+
+
+def config_path(root: str | Path | None = None) -> Path | None:
+    """The ``xnat_rules.json`` in force: ``$NVITK_XNAT_RULES``, else the dataset's own copy; ``None``
+    when neither exists (the packaged default applies)."""
+    env = _env_path()
+    if env is not None and env.is_file():
+        return env
+    try:
+        path = dataset_file(root)
+    except Exception:  # noqa: BLE001 (no dataset configured)
+        return None
+    return path if path.is_file() else None
 
 
 def validate(doc: Mapping[str, Any]) -> list[str]:
@@ -462,15 +488,193 @@ def _load(path_text: str, mtime: float) -> XnatRules:
     return _parse(doc, source=str(path))
 
 
-def load_xnat_rules(path: str | Path | None = None) -> XnatRules:
-    """The XNAT rules in force: *path*, else the configured file, else the packaged default."""
-    target = Path(path).expanduser() if path else (config_path() or DEFAULT_PATH)
+def load_xnat_rules(path: str | Path | None = None, *, root: str | Path | None = None) -> XnatRules:
+    """The XNAT rules in force: *path*, else those of the dataset at *root* (default: the current
+    dataset), else the packaged default. Re-read whenever the file changes."""
+    target = Path(path).expanduser() if path else (config_path(root) or DEFAULT_PATH)
     return _load(str(target), target.stat().st_mtime)
 
 
 def default_document() -> dict[str, Any]:
-    """The packaged default as a JSON document (the starting point of a new ``xnat_rules.json``)."""
+    """The packaged default as a JSON document (the starting point of a dataset's ``xnat_rules.json``)."""
     return json.loads(DEFAULT_PATH.read_text(encoding="utf-8"))
+
+
+def load_document(root: str | Path | None = None) -> dict[str, Any]:
+    """The editable document of the dataset at *root*: its ``xnat_rules.json``, or the packaged default."""
+    path = config_path(root)
+    if path is None:
+        doc = default_document()
+        doc["name"] = dataset_file(root).parent.parent.name
+        doc["description"] = "XNAT projects and scan mapping of this dataset (grown from the GUI)."
+        return doc
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def sequence_key(text: str) -> str:
+    """A sequence name as rules use it: upper case, words joined by ``_`` (``3D T1`` → ``3D_T1``)."""
+    return re.sub(r"[^0-9A-Z{}]+", "_", str(text).strip().upper()).strip("_")
+
+
+def _fill_asset_slots(doc: dict[str, Any]) -> None:
+    """Give every sequence a rule produces an asset slot (its name in lower case) when it has none."""
+    slots = doc.setdefault("asset_slots", {})
+    for spec in (doc.get("classifiers") or {}).values():
+        for rule in spec.get("rules") or ():
+            sequence = str((rule.get("result") or {}).get("sequence") or "").strip()
+            if sequence and "{" not in sequence and sequence.upper() not in {k.upper() for k in slots}:
+                slots[sequence.upper()] = re.sub(r"[^0-9a-z]+", "_", sequence.lower()).strip("_")
+
+
+def save_document(doc: dict[str, Any], root: str | Path | None = None) -> Path:
+    """Validate *doc* and write it as the dataset's ``xnat_rules.json`` (or ``$NVITK_XNAT_RULES``).
+    Sequences without an asset slot get one first."""
+    _fill_asset_slots(doc)
+    problems = validate(doc)
+    if problems:
+        raise ValueError("xnat_rules.json not saved:\n  " + "\n  ".join(problems[:20]))
+    target = _env_path() or dataset_file(root)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(target)
+    return target
+
+
+def ensure_project(
+    project_id: str,
+    *,
+    root: str | Path | None = None,
+    display_name: str | None = None,
+    cohort_id: str | None = None,
+    visit_label: str | None = None,
+    classifier: str | None = None,
+) -> Path | None:
+    """Add XNAT project *project_id* to the dataset's rules, or update the given fields of it.
+
+    A new project reads its scans with the default rule set (created empty when there is none),
+    feeds the cohort named like the project, and takes every sequence a rule maps. Returns the
+    path written, or ``None`` when nothing changed."""
+    pid = str(project_id).strip()
+    if not pid:
+        raise ValueError("An XNAT project id is required.")
+    doc = load_document(root)
+    classifiers = doc.setdefault("classifiers", {})
+    projects = doc.setdefault("projects", {})
+    before = json.dumps(doc, sort_keys=True)
+    default = str(doc.get("default_classifier") or "").strip() or next(iter(classifiers), "") or "default"
+    classifiers.setdefault(default, {"quality": {"accept": ["usable"], "strip": False}, "rules": []})
+    doc["default_classifier"] = default
+    entry = projects.setdefault(pid, {"display_name": pid, "cohort_id": pid, "classifier": default,
+                                      "default_sequences": []})
+    for key, value in (("display_name", display_name), ("cohort_id", cohort_id), ("classifier", classifier)):
+        if value is not None and str(value).strip():
+            entry[key] = str(value).strip()
+    if entry["classifier"] not in classifiers:
+        classifiers[entry["classifier"]] = {"quality": {"accept": ["usable"], "strip": False}, "rules": []}
+    if visit_label is not None:
+        if str(visit_label).strip():
+            entry["visit_label"] = str(visit_label).strip()
+        else:
+            entry.pop("visit_label", None)
+    if json.dumps(doc, sort_keys=True) == before and config_path(root) is not None:
+        return None
+    return save_document(doc, root)
+
+
+def exact_pattern(descriptions: Iterable[str]) -> str:
+    """A regex matching exactly these series descriptions (case-insensitive, outer spaces ignored)."""
+    names = sorted({str(d).strip() for d in descriptions if str(d).strip()})
+    if not names:
+        return ""
+    body = "|".join(re.escape(n) for n in names)
+    return rf"^\s*(?:{body})\s*$" if len(names) > 1 else rf"^\s*{body}\s*$"
+
+
+def add_rule(
+    *,
+    sequence: str,
+    modality: str = "",
+    descriptions: Iterable[str] = (),
+    pattern: str = "",
+    classifier: str | None = None,
+    name: str = "",
+    root: str | Path | None = None,
+) -> Path:
+    """Append a rule mapping *descriptions* (or *pattern*) to *sequence* in *classifier* (default:
+    the default rule set) and save the dataset's rules. The sequence gets an asset slot."""
+    regex = pattern.strip() or exact_pattern(descriptions)
+    if not regex:
+        raise ValueError("A rule needs series descriptions or a pattern to match.")
+    seq = sequence_key(sequence)
+    if not seq:
+        raise ValueError("A rule needs a sequence name.")
+    doc = load_document(root)
+    classifiers = doc.setdefault("classifiers", {})
+    target = classifier or str(doc.get("default_classifier") or "") or next(iter(classifiers), "") or "default"
+    spec = classifiers.setdefault(target, {"quality": {"accept": ["usable"], "strip": False}, "rules": []})
+    doc.setdefault("default_classifier", target)
+    spec.setdefault("rules", []).append({
+        "name": name.strip() or seq,
+        "match": {"series_description": regex},
+        "result": {"modality": (modality.strip().lower() or seq.lower()), "orientation": None, "sequence": seq},
+    })
+    return save_document(doc, root)
+
+
+def series_file(root: str | Path | None = None) -> Path:
+    """The dataset's record of series descriptions met per project (``catalog/xnat_series.json``)."""
+    return dataset_file(root, SERIES_NAME)
+
+
+def record_series(project_id: str, counts: Mapping[str, int], *, root: str | Path | None = None,
+                  merge: bool = False) -> Path:
+    """Remember the series descriptions a refresh of *project_id* met (description → scan count).
+    With *merge* (a refresh of some subjects only) descriptions met before are kept."""
+    from nvitk.db.storage import utc_now_iso
+
+    path = series_file(root)
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except Exception:  # noqa: BLE001 (a damaged record is rebuilt by the next refresh)
+        doc = {}
+    series = dict((doc.get(str(project_id)) or {}).get("series") or {}) if merge else {}
+    series.update({str(k): int(v) for k, v in counts.items() if str(k).strip()})
+    doc[str(project_id)] = {"updated_at": utc_now_iso(), "series": dict(sorted(series.items()))}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def series_seen(project_id: str | None = None, *, root: str | Path | None = None,
+                rules: "XnatRules | None" = None) -> list[dict[str, Any]]:
+    """The series descriptions refreshes met, each with its scan count and the sequence the rules
+    *now* map it to (``""``: unmapped), for one project or all of them."""
+    path = series_file(root)
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except Exception:  # noqa: BLE001
+        doc = {}
+    rules = rules or load_xnat_rules(root=root)
+    out: list[dict[str, Any]] = []
+    for pid, block in doc.items():
+        if project_id and pid != project_id:
+            continue
+        try:
+            classifier = rules.classifier_for(pid)
+        except KeyError:
+            classifier = rules.classifiers.get(rules.default_classifier)
+        for description, count in dict((block or {}).get("series") or {}).items():
+            result = None
+            if classifier is not None:
+                try:
+                    result = classifier.classify(description, None)
+                except Exception:  # noqa: BLE001
+                    result = None
+            sequence = str((result or {}).get("sequence") or "") if result else ""
+            out.append({"project_id": pid, "series_description": description, "count": int(count),
+                        "sequence": sequence})
+    return sorted(out, key=lambda r: (r["project_id"], r["sequence"] != "", -r["count"], r["series_description"]))
 
 
 def classify_with(
@@ -502,10 +706,21 @@ __all__ = [
     "ProjectRules",
     "ScanRule",
     "XnatRules",
+    "SERIES_NAME",
+    "add_rule",
     "classify_with",
     "config_path",
+    "dataset_file",
     "default_document",
+    "ensure_project",
+    "exact_pattern",
     "iter_projects",
+    "load_document",
     "load_xnat_rules",
+    "record_series",
+    "save_document",
+    "sequence_key",
+    "series_file",
+    "series_seen",
     "validate",
 ]

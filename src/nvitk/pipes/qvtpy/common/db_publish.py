@@ -1,13 +1,13 @@
 """Publish qvtpy (4D-Flow) stage-6 measurements into the NVITK ``image_measurements`` table.
 
-Long-form rows are upserted under pipeline ``4dflow_v4`` (aliases ``qvtpy`` / ``latest``
-/ ``v4``; see :func:`qvtpy_pipeline_catalog_spec`), which every publish registers as the default
-4D-flow pipeline of the dataset (``4dflow_v3`` keeps its rows and its ``v3`` alias). Re-runs
-overwrite existing values for the same ``(subject_uid, pipeline_id, variable_id, region_id,
-frame_index)``.
+Long-form rows go under pipeline ``4dflow_v1`` (aliases ``qvtpy`` / ``latest`` / ``v1``; see
+:func:`qvtpy_pipeline_catalog_spec`), which every publish registers as the dataset's default
+4D-flow pipeline. It is the only 4D-flow version a dataset keeps: re-runs overwrite the values of
+the same ``(subject_uid, pipeline_id, variable_id, region_id, frame_index)``, and
+:mod:`nvitk.pipes.qvtpy.sync_measurements` replaces a subject's rows as a whole.
 
-``4dflow_v4`` (2026-10): stage-4 masks with the ICA / basilar region growing, the blood flood for
-the A1 / M1 / P1 and A2 / M2 / P2, the ICA siphon correction, and a mid LOC on every A2 / M2 / P2
+What it measures: stage-4 masks with the ICA / basilar region growing, the blood flood for the
+A1 / M1 / P1 and A2 / M2 / P2, the ICA siphon correction, and a mid LOC on every A2 / M2 / P2
 (regions ``LACA_A2`` ... ``RPCA_P2``); the A1 / M1 / P1 are named ``LACA_A1`` ... ``RPCA_P1``.
 
 Sources (written by :mod:`nvitk.pipes.qvtpy.stage6_measure`):
@@ -36,10 +36,10 @@ from nvitk.db.storage import utc_now_iso
 
 log = Logger()
 
-QVTPY_PIPELINE_ID = "4dflow_v4"
+QVTPY_PIPELINE_ID = "4dflow_v1"
 QVTPY_PIPELINE_NAME = "QVTPy"
 QVTPY_MODALITY = "4dflow"
-QVTPY_PIPELINE_ALIASES = ("qvtpy", "latest", "current", "last", "v4", "4")
+QVTPY_PIPELINE_ALIASES = ("qvtpy", "latest", "current", "last", "v1", "1")
 
 _UPSERT_KEY = ["subject_uid", "pipeline_id", "variable_id", "region_id", "frame_index"]
 _ML_S_TO_ML_MIN = 60.0
@@ -59,7 +59,7 @@ def count_pcomm_rows(rows: pd.DataFrame) -> dict[str, int]:
 
 
 def qvtpy_pipeline_catalog_spec() -> dict[str, Any]:
-    """Dataset catalog entry registering ``4dflow_v4`` as the default 4D-flow pipeline."""
+    """Dataset catalog entry registering ``4dflow_v1`` as the default 4D-flow pipeline."""
     return {
         "pipeline_id": QVTPY_PIPELINE_ID,
         "pipeline_name": QVTPY_PIPELINE_NAME,
@@ -333,7 +333,7 @@ def publish_stage6(
     source_batch_id: str | None = None,
 ) -> pd.DataFrame:
     """Upsert stage-6 measurements into ``image_measurements`` (overwrite semantics), with
-    ``4dflow_v4`` registered as the dataset's default 4D-flow pipeline."""
+    ``4dflow_v1`` registered as the dataset's default 4D-flow pipeline."""
     repo = resolve_repo(repo, prefer_sge=prefer_sge)
     register_default_pipeline(repo, qvtpy_pipeline_catalog_spec())
     rows = build_image_measurement_rows_from_stage6(

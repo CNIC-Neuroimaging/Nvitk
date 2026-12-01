@@ -57,7 +57,8 @@ commands backing the entry points in the table below.
 | **PESA-Brain cohort pipelines** — see {doc}`../pipelines/qvtpy` | |
 | `nvitk-qvtpy` | 4D-flow hemodynamics pipeline |
 | `nvitk-qvtpy-flowshow` | 4D-flow interactive viewer |
-| `nvitk-qvtpy-xnat-upload` | XNAT upload |
+| `nvitk-qvtpy-sync-measurements` | Publish hemodynamics + morphometrics to the DB |
+| `nvitk-qvtpy-xnat-upload` | XNAT upload (`--replace` mirrors the local results) |
 | `nvitk-qvtpy-autoqc` | Automated QC |
 | **Database / sync** | |
 | `nvitk-xnat-sync` | XNAT dataset sync |

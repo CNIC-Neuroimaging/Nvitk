@@ -21,7 +21,21 @@ nvitk-config show        # resolved values, and the file each came from
 | `xnat.json` | XNAT server, `default_project` and how to obtain credentials. |
 | `external_tools.json` | Third-party tool locations (e.g. the FreeSurfer licence). |
 | `gui.json` | Window layout; the GUI writes it for itself. |
-| `dataset.json`, `xnat_rules.json` | Optional: how spreadsheets are imported and how XNAT scans are classified. Without them nvitk uses empty packaged defaults. |
+
+## What a dataset keeps for itself
+
+Two more files describe a *dataset* rather than a machine, so they live in the dataset's
+`catalog/` folder (next to its `import_recipes/`) instead of here. Nobody writes them by hand and
+neither has to exist when a dataset is created: the GUI's **Dataset & XNAT setup** grows them.
+
+| File | Grown by |
+|---|---|
+| `catalog/dataset.json` | Every spreadsheet import: the column names that held the subject / visit / session / date (image sheets in long form: also the region / territory, its label and the frame), the registry's identifier columns, the default visit, and one `sources` entry per imported file with its recipe (so **Re-import…** can bring a newer delivery in the same way). |
+| `catalog/xnat_rules.json` | Every XNAT refresh (a new project is added with its visit, cohort and rule set) and the scan-mapping editor (rules made from the series descriptions a refresh met; those are kept in `catalog/xnat_series.json`). |
+
+Without them nvitk uses packaged defaults: generic identifier column names, and no projects or
+rules. `$NVITK_DATASET_CONFIG` / `$NVITK_XNAT_RULES` name other files outright;
+`nvitk-config validate` checks the working dataset's copies.
 
 ## Where they are looked for
 

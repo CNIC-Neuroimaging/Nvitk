@@ -1,5 +1,8 @@
 """CLI: upload qvtpy/eICAB results to XNAT session resources.
 
+``--replace`` makes each resource a mirror of the local results (the files earlier runs left and
+this one does not have are deleted after the upload); the GUI's *Dataset setup* runs the same.
+
 Requires a complete qvtpy tree through stage-7 morphometrics before uploading
 the ``qvtpy`` resource (stage2-stage7 by default; stage7 is always enforced).
 """
@@ -42,7 +45,7 @@ _DEFAULT_REQUIRE_STAGES = ",".join(DEFAULT_XNAT_UPLOAD_STAGES)
     default=None,
     help="Local results root (default: local layout; ignored when --submit sge).",
 )
-@click.option("--subjects", default=None, help="Comma-separated subject ids or cohort alias PESA-Brain.")
+@click.option("--subjects", default=None, help="Comma-separated XNAT subject labels, or one project of the dataset (project or cohort id: all its subjects).")
 @click.option("--subjects-file", type=click.Path(path_type=Path), default=None)
 @click.option("--xnat-config", "xnat_config_path", type=click.Path(path_type=Path), default=None)
 @click.option("--remote-host", default=None, help="(sge) SSH hostname or alias.")
@@ -64,6 +67,15 @@ _DEFAULT_REQUIRE_STAGES = ",".join(DEFAULT_XNAT_UPLOAD_STAGES)
     show_default=True,
     help="Skip XNAT resources that already have files, or overwrite them.",
 )
+@click.option(
+    "--replace",
+    is_flag=True,
+    default=False,
+    help=(
+        "Make each resource exactly the local results: after the upload, delete the resource's "
+        "files of earlier runs that the local folder no longer has. Try it with --dry-run first."
+    ),
+)
 @click.option("--dry-run", is_flag=True, default=False, help="Log actions without POSTing to XNAT.")
 def main(
     submit: str,
@@ -77,12 +89,15 @@ def main(
     upload_eicab: bool,
     upload_qvtpy: bool,
     skip_existing: bool,
+    replace: bool,
     dry_run: bool,
 ) -> None:
     """Upload complete eicab/ + qvtpy/ trees (through stage-7 morphometrics) to XNAT."""
     Logger()
     if subjects is None and subjects_file is None:
         raise click.ClickException("Provide --subjects or --subjects-file.")
+    if replace and skip_existing:
+        raise click.ClickException("--replace and --skip-existing contradict each other.")
 
     try:
         required = parse_require_stages(require_stages)
@@ -134,6 +149,7 @@ def main(
         ssh_user=ssh_user,
         ssh_password=ssh_password,
         remote_results_root=remote_results,
+        replace=replace,
     )
 
 

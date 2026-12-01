@@ -36,6 +36,13 @@ ATTRIBUTE_NAMESPACES = frozenset({"sex", "birth_date", "fechanacimiento", "age"}
 #: Where a registry's rows say they came from (``subject_ids.id_source``).
 REGISTRY_SOURCE = "subject_registry"
 
+#: Namespace of the imaging-session codes (XNAT experiment labels, session uids) a sheet may name
+#: its rows by: :meth:`SubjectIndex.load` reads them from ``sessions``, each pointing at its subject.
+SESSION_NAMESPACE = "session"
+
+#: ``subjects`` columns that hold an identifier, and the namespace each is known by.
+SUBJECT_ID_COLUMNS = {"primary_patient_id": "patient_id", "primary_seqn": "seqn"}
+
 _NUMBER = re.compile(r"^[+-]?\d+(\.0+)?$")
 
 
@@ -153,8 +160,22 @@ class SubjectIndex:
             return frame[[c for c in columns if c in frame.columns]] if not frame.empty else frame
 
         ids = table("subject_ids", ["subject_uid", "id_namespace", "id_value"])
-        subjects = table("subjects", ["subject_uid"])
+        subjects = table("subjects", ["subject_uid", *SUBJECT_ID_COLUMNS])
         uids = subjects["subject_uid"].dropna().astype(str).tolist() if not subjects.empty else []
+        # Identifiers kept on the subjects rows (patient id, SEQN) and the imaging sessions' codes
+        # (experiment label, session uid): a sheet may be keyed by any of them.
+        extra = []
+        for column, ns in SUBJECT_ID_COLUMNS.items():
+            if not subjects.empty and column in subjects.columns:
+                extra.append(pd.DataFrame({"subject_uid": subjects["subject_uid"], "id_namespace": ns,
+                                           "id_value": subjects[column]}))
+        sessions = table("sessions", ["subject_uid", "session_uid", "experiment_label"])
+        for column in ("experiment_label", "session_uid"):
+            if not sessions.empty and column in sessions.columns:
+                extra.append(pd.DataFrame({"subject_uid": sessions["subject_uid"], "id_namespace": SESSION_NAMESPACE,
+                                           "id_value": sessions[column]}))
+        if extra:
+            ids = pd.concat([ids, *extra], ignore_index=True) if not ids.empty else pd.concat(extra, ignore_index=True)
         return cls(ids, uids)
 
     # what is known
@@ -233,6 +254,28 @@ class SubjectIndex:
         n_rows = int(series.map(lambda v: id_key(v) is not None).sum())
         return Resolution(uids=uids, namespace=namespace, n_rows=n_rows, n_matched=int(uids.notna().sum()),
                           unknown=list(unknown), ambiguous=ambiguous, tried=tried)
+
+
+def best_subject_column(frame: pd.DataFrame, index: SubjectIndex, columns: Iterable[str] | None = None,
+                        *, sample: int = 5000) -> tuple[str, str, int] | None:
+    """The column of *frame* whose values name the most of the dataset's subjects, as
+    ``(column, namespace, distinct ids matched)``; ``None`` when no column matches any.
+
+    Whatever a sheet is keyed by (``subject_uid``, an image / session code, SEQN, a patient
+    number…), the column that resolves is the subject column, whatever it is called."""
+    if index.n_subjects == 0:
+        return None
+    best: tuple[str, str, int] | None = None
+    for column in (columns if columns is not None else frame.columns):
+        if column not in frame.columns:
+            continue
+        values = frame[column].dropna()
+        if values.empty or pd.api.types.is_float_dtype(values) and not (values == values.round()).all():
+            continue  # measurements, not ids
+        counts = index.match_counts(values.unique()[:sample])
+        if counts and (best is None or counts[0][1] > best[2]):
+            best = (str(column), counts[0][0], int(counts[0][1]))
+    return best
 
 
 def resolve_subject_label(index: SubjectIndex, label: Any, *, prefer: Iterable[str] = ()) -> str:
@@ -450,7 +493,8 @@ def guess_registry_plan(frame: pd.DataFrame, index: SubjectIndex | None = None) 
             plan.attribute_columns[str(column)] = "birth_date"
         elif ns in ("cohort", "cohort_id", "cohorte", "group", "grupo"):
             plan.cohort_column = str(column)
-        elif ns == UID or looks_like_identifier(str(column)):
+        elif ns == UID or looks_like_identifier(str(column)) or _unique_codes(frame[column]):
+            # A registry is a sheet of ids: a column of distinct codes is one, whatever its name.
             plan.id_columns[str(column)] = UID if ns == UID else ns
     if UID in plan.id_columns.values():
         plan.uid_column = next(c for c, ns in plan.id_columns.items() if ns == UID)
@@ -461,8 +505,31 @@ def guess_registry_plan(frame: pd.DataFrame, index: SubjectIndex | None = None) 
                 n = sum(1 for v in frame[column].dropna().unique() if index.lookup(v, UID))
                 if n > best_n:
                     best, best_n = column, n
-        plan.uid_column = best if best_n > 0 else next(iter(plan.id_columns))
+        if best_n > 0:
+            plan.uid_column = best
+        else:
+            # A new dataset: the first column of distinct text codes (PESA001…) names the subjects
+            # better than a number (SEQN) would; failing that, the first identifier column.
+            text = [c for c in plan.id_columns if _unique_codes(frame[c], text_only=True)]
+            plan.uid_column = text[0] if text else next(iter(plan.id_columns))
     return plan
+
+
+def _unique_codes(series: pd.Series, *, text_only: bool = False) -> bool:
+    """Whether *series* looks like a column of identifiers: (nearly) all values present and
+    distinct, and not fractional numbers; with *text_only*, not plain numbers either."""
+    values = series.dropna()
+    if len(values) < 2 or values.nunique() < 0.95 * len(values):
+        return False
+    keys = values.map(id_key).dropna()
+    if keys.empty:
+        return False
+    numeric = keys.str.fullmatch(r"-?\d+").all()
+    if text_only:
+        return not numeric
+    if pd.api.types.is_float_dtype(values) and not (values == values.round()).all():
+        return False
+    return True
 
 
 __all__ = [
@@ -471,8 +538,11 @@ __all__ = [
     "RegistryPlan",
     "RegistryResult",
     "Resolution",
+    "SESSION_NAMESPACE",
+    "SUBJECT_ID_COLUMNS",
     "SubjectIndex",
     "UID",
+    "best_subject_column",
     "guess_registry_plan",
     "id_key",
     "namespace_of",

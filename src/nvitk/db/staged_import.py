@@ -56,8 +56,15 @@ UNKNOWN_LABELS = {
     "skip": "Skip their rows",
 }
 
-#: What a column can be.
-ROLES = ("value", "subject", "session", "visit", "date", "skip")
+#: What a column can be. ``region`` / ``region_label`` / ``frame`` are for image sheets in long
+#: form: one row per subject and region (territory, vessel, ROI…), or per region and frame.
+ROLES = ("value", "subject", "session", "visit", "date", "region", "region_label", "frame", "skip")
+
+#: Roles one column at most may have.
+SINGLE_ROLES = ("subject", "session", "visit", "date", "region", "region_label", "frame")
+
+#: Roles that only mean something for image measurements.
+IMAGE_ROLES = ("region", "region_label", "frame")
 
 #: Write modes (see the module docstring).
 MODES = ("replace", "missing_only", "keep_both")
@@ -234,6 +241,8 @@ class ImportPlan:
 
     kind: str = "clinical"
     source_name: str = ""
+    #: Where the file was read from (recorded in the dataset's ``dataset.json`` for re-imports).
+    source_path: str = ""
     sheet: str = "0"
     batch_id: str = ""
     modality: str = ""
@@ -287,15 +296,18 @@ def logical_keys(kind: str) -> list[str]:
     return ["subject_uid", "visit_id", "variable_id"]
 
 
-def _candidates() -> dict[str, list[str]]:
+def _candidates(repo: Any = None) -> dict[str, list[str]]:
     from nvitk.db.config.dataset_config import load_dataset_config
 
-    cfg = load_dataset_config()
+    cfg = load_dataset_config(root=getattr(repo, "root", None))
     return {
         "subject": ["subject_uid", *cfg.subject_columns],
         "session": list(cfg.session_columns),
         "visit": list(cfg.visit_columns),
         "date": list(cfg.date_columns),
+        "region": list(cfg.region_columns),
+        "region_label": list(cfg.region_label_columns),
+        "frame": list(cfg.frame_columns),
         "clinical_meta": list(cfg.clinical_metadata_columns),
     }
 
@@ -319,12 +331,18 @@ def guess_plan(df: pd.DataFrame, kind: str, *, repo: Any = None, source_name: st
     if kind == "subjects":
         return _guess_registry_columns(df, repo)
     columns = [str(c) for c in df.columns]
-    cands = _candidates()
+    cands = _candidates(repo)
     roles: dict[str, str] = {}
-    for role in ("subject", "session", "visit", "date"):
+    for role in ("subject", "session", "visit", "date", *(IMAGE_ROLES if kind == "image" else ())):
         hit = _first([c for c in columns if c not in roles], cands[role])
         if hit is not None:
             roles[hit] = role
+    if kind == "image" and "region" in roles.values() and "region_label" not in roles.values():
+        # ``vessel_code`` + ``vessel``: a second region-like column is the first one's name.
+        hit = _first([c for c in columns if c not in roles], cands["region"])
+        if hit is not None:
+            roles[hit] = "region_label"
+    _guess_subject_from_data(df, columns, roles, repo)
     if "subject" not in roles.values():
         # No known subject column: the first identifier-like one (``codigo``, ``ID``...) is taken.
         hit = next((c for c in columns if c not in roles and _is_identifier_column(c)), None)
@@ -365,6 +383,38 @@ def guess_plan(df: pd.DataFrame, kind: str, *, repo: Any = None, source_name: st
         variable = resolver(column) or resolver(variable) or variable
         plans.append(ColumnPlan(column, variable_id=variable, region_id=region, region_label=region_label, label=column))
     return plans
+
+
+def _guess_subject_from_data(df: pd.DataFrame, columns: list[str], roles: dict[str, str], repo: Any) -> None:
+    """Make the subject column the one whose values name the most of the dataset's subjects (a
+    ``subject_uid``, an image / session code, SEQN…), when the name-based guess found none or found
+    one that matches no subject. Only identifier-looking or (nearly) unique columns are tried, so an
+    integer measurement never passes for an id."""
+    from nvitk.db.importers import _is_identifier_column
+    from nvitk.db.subjects import best_subject_column, looks_like_identifier, namespace_of
+
+    index = _subject_index(repo) if repo is not None else None
+    if index is None or index.n_subjects == 0:
+        return
+    known = {ns for ns, _n in index.namespaces()}
+    current = next((c for c, r in roles.items() if r == "subject"), None)
+    if current is not None and best_subject_column(df, index, [current]) is not None:
+        return
+    taken = {c for c, r in roles.items() if r != "subject"}
+    tried = []
+    for column in columns:
+        if column in taken:
+            continue
+        series = df[column].dropna()
+        unique = len(series) > 0 and series.nunique() >= 0.9 * len(series)
+        if _is_identifier_column(column) or looks_like_identifier(column) or namespace_of(column) in known or unique:
+            tried.append(column)
+    best = best_subject_column(df, index, tried)
+    if best is None:
+        return
+    if current is not None:
+        del roles[current]
+    roles[best[0]] = "subject"
 
 
 def _guess_registry_columns(df: pd.DataFrame, repo: Any) -> list[ColumnPlan]:
@@ -471,12 +521,68 @@ def resolve_subject_column(df: pd.DataFrame, plan: ImportPlan, index: Any) -> tu
     return uids.astype("string"), resolution
 
 
-def build_rows(df: pd.DataFrame, plan: ImportPlan, *, index: Any = None) -> tuple[pd.DataFrame, list[dict[str, Any]], list[str]]:
+def region_key(value: Any) -> str:
+    """How two spellings of a region are told to be the same one: ``L ICA``, ``l_ica`` and ``LICA``
+    all key as ``lica``."""
+    return re.sub(r"[^0-9a-z]+", "", str(value).strip().lower())
+
+
+def region_vocabulary(repo: Any, modality: str = "") -> dict[str, tuple[str, str]]:
+    """The regions the dataset's image measurements already use (of *modality* when given), as
+    :func:`region_key` → ``(region_id, region_label)``: an imported region that spells one of them
+    differently joins it instead of starting a new one."""
+    try:
+        frame = known_regions(repo, modality.strip().lower())
+    except Exception:  # noqa: BLE001 (no table yet)
+        return {}
+    out: dict[str, tuple[str, str]] = {}
+    for rid, label in frame[["region_id", "region_label"]].dropna(subset=["region_id"]).itertuples(index=False):
+        rid = str(rid)
+        key = region_key(rid)
+        if key and key not in out:
+            out[key] = (rid, "" if pd.isna(label) else str(label))
+        if not pd.isna(label) and region_key(label) and region_key(label) not in out:
+            out[region_key(label)] = (rid, str(label))
+    return out
+
+
+def _row_regions(df: pd.DataFrame, plan: ImportPlan, regions: dict[str, tuple[str, str]] | None
+                 ) -> tuple[pd.Series | None, pd.Series | None, int]:
+    """``(region_id, region_label, n new)`` per row from the plan's region / region-label columns:
+    a value naming a region the dataset has (any spelling) takes that region's id, a new one is
+    normalised like a variable id (``L ICA`` → ``l_ica``) and labelled with the raw value."""
+    region_col, label_col = plan.role_column("region"), plan.role_column("region_label")
+    if region_col is None and label_col is None:
+        return None, None, 0
+    raw = _string_column(df, region_col or label_col)
+    labels = _string_column(df, label_col) if label_col else raw
+    vocab = regions or {}
+    ids: dict[str, str] = {}
+    names: dict[str, str] = {}
+    n_new = 0
+    for value in raw.dropna().unique():
+        hit = vocab.get(region_key(value))
+        if hit is not None:
+            ids[value], names[value] = hit
+        else:
+            ids[value], names[value] = normalize_variable_id(str(value)) or str(value), str(value)
+            n_new += 1
+    region_ids = raw.map(lambda v: ids.get(v, pd.NA) if not pd.isna(v) else pd.NA).astype("string")
+    known_labels = raw.map(lambda v: names.get(v) or pd.NA if not pd.isna(v) else pd.NA).astype("string")
+    region_labels = labels.where(labels.notna(), known_labels) if label_col else known_labels
+    return region_ids, region_labels.astype("string"), n_new
+
+
+def build_rows(df: pd.DataFrame, plan: ImportPlan, *, index: Any = None,
+               regions: dict[str, tuple[str, str]] | None = None
+               ) -> tuple[pd.DataFrame, list[dict[str, Any]], list[str]]:
     """The measurement rows, variable entries and problems for *df* under *plan* (nothing written).
 
     With *index* (the dataset's :class:`~nvitk.db.subjects.SubjectIndex`) the subject column is
     resolved to ``subject_uid`` (:func:`resolve_subject_column`); without, its values are taken as
-    they are."""
+    they are. Image sheets in long form name each row's region in a *Region* column (a column's
+    own region, from :func:`split_names`, applies to rows that leave it empty); *regions*
+    (:func:`region_vocabulary`) lets a differently spelled region join the one the dataset has."""
     from nvitk.db.importers import _parse_datetime_series
 
     problems: list[str] = []
@@ -497,12 +603,34 @@ def build_rows(df: pd.DataFrame, plan: ImportPlan, *, index: Any = None) -> tupl
     blank = int(subjects.isna().sum())
     if blank:
         problems.append(f"{blank} row(s) have no subject id and are skipped.")
+    session_codes = None
     if index is not None:
         subjects, resolution = resolve_subject_column(df, plan, index)
         problems.append(resolution.summary())
+        from nvitk.db.subjects import SESSION_NAMESPACE
+
+        if resolution.namespace == SESSION_NAMESPACE and plan.role_column("session") is None:
+            # Rows keyed by an image / session code: the code is also the rows' session.
+            session_codes = _string_column(df, subject_col, "").fillna("")
         if resolution.unknown:
             problems.append(f"{len(resolution.unknown):,} unknown id(s): "
                             + ("added as new subjects." if resolution.policy == "new" else "their rows are skipped."))
+    row_region, row_region_label, frame_rows = None, None, None
+    if plan.kind == "image":
+        row_region, row_region_label, n_new_regions = _row_regions(df, plan, regions)
+        if row_region is not None:
+            n_blank = int(row_region.isna().sum())
+            if n_blank and not any(c.region_id.strip() for c in values):
+                problems.append(f"{n_blank} row(s) name no region (left without one).")
+            if n_new_regions and regions:
+                problems.append(f"{n_new_regions} region name(s) the dataset does not have yet: they start new regions.")
+        frame_col = plan.role_column("frame")
+        if frame_col is not None:
+            frame_rows = pd.to_numeric(df[frame_col], errors="coerce").astype("Int64")
+    else:
+        unused = [c.column for c in plan.columns if c.role in IMAGE_ROLES]
+        if unused:
+            problems.append(f"{', '.join(unused)}: region / frame columns only apply to image measurements (ignored).")
     date_col = plan.role_column("date")
     measured = _parse_datetime_series(df[date_col]) if date_col else pd.Series([pd.NaT] * len(df), dtype="datetime64[ns]")
     source_file = plan.source_name or "spreadsheet"
@@ -535,13 +663,22 @@ def build_rows(df: pd.DataFrame, plan: ImportPlan, *, index: Any = None) -> tupl
         }
         if plan.kind == "image":
             region = col.region_id.strip()
+            region_ids = pd.Series([region or pd.NA] * len(df), dtype="string")
+            region_labels = pd.Series([(col.region_label.strip() or region) or pd.NA] * len(df), dtype="string")
+            if row_region is not None:
+                # The row's region wins; the column's own region fills rows that name none.
+                region_ids = row_region.where(row_region.notna(), region_ids).astype("string")
+                region_labels = row_region_label.where(row_region.notna(), region_labels).astype("string")
+            frames_idx = (frame_rows if frame_rows is not None and col.frame_index is None
+                          else pd.Series([col.frame_index if col.frame_index is not None else pd.NA] * len(df), dtype="Int64"))
             frame = pd.DataFrame({
                 **base,
-                "session_id": _string_column(df, plan.role_column("session"), "").fillna(""),
+                "session_id": (session_codes if session_codes is not None
+                               else _string_column(df, plan.role_column("session"), "").fillna("")),
                 "modality": plan.modality.strip().lower(),
-                "region_id": pd.Series([region or pd.NA] * len(df), dtype="string"),
-                "region_label": pd.Series([(col.region_label.strip() or region) or pd.NA] * len(df), dtype="string"),
-                "frame_index": pd.Series([col.frame_index if col.frame_index is not None else pd.NA] * len(df), dtype="Int64"),
+                "region_id": region_ids.values,
+                "region_label": region_labels.values,
+                "frame_index": frames_idx.values,
                 "pipeline_name": plan.pipeline_name.strip() or Path(source_file).stem,
                 "pipeline_id": pd.Series([plan.pipeline_id.strip() or pd.NA] * len(df), dtype="string"),
                 "qc_status": pd.Series([pd.NA] * len(df), dtype="string"),
@@ -743,17 +880,39 @@ def _check_registry(repo: Any, df: pd.DataFrame, plan: ImportPlan) -> ImportChec
 
 
 def _apply_registry(repo: Any, df: pd.DataFrame, plan: ImportPlan, *, ops: list[dict[str, Any]] | None,
-                    rebuild_index: bool, recipe_name: str, say: Any) -> dict[str, Any]:
+                    rebuild_index: bool, recipe_name: str, header: int, say: Any) -> dict[str, Any]:
     from nvitk.db.subjects import register_subjects
 
     say("Registering the subjects and their identifiers…")
-    result = register_subjects(repo, df, registry_plan(df, plan), rebuild_index=rebuild_index)
+    rplan = registry_plan(df, plan)
+    result = register_subjects(repo, df, rplan, rebuild_index=rebuild_index)
     out: dict[str, Any] = {"table": "subject_ids", "rows": int(len(result.id_rows)), "written": int(len(result.id_rows)),
                            "new_subjects": len(result.new_subjects), "updated_subjects": len(result.updated_subjects),
                            "conflicts": len(result.conflicts), "summary": result.summary()}
     if recipe_name:
-        out["recipe"] = str(save_recipe(repo, recipe_name, plan, ops or []))
+        out["recipe"] = str(save_recipe(repo, recipe_name, plan, ops or [], header=header))
+    _record(repo, plan, recipe_name, int(len(result.id_rows)), out,
+            identifier_columns=[*rplan.id_columns, *([rplan.uid_column] if rplan.uid_column else [])])
     return out
+
+
+def _record(repo: Any, plan: ImportPlan, recipe_name: str, rows: int, out: dict[str, Any], *,
+            identifier_columns: Iterable[str] = ()) -> None:
+    """Teach the dataset's ``dataset.json`` what this import showed (never fails the import)."""
+    from nvitk.db.config.dataset_config import record_import
+
+    roles = {c.column: c.role for c in plan.columns
+             if c.role in ("subject", "session", "visit", "date") or (plan.kind == "image" and c.role in IMAGE_ROLES)}
+    if plan.is_registry:
+        roles = {}  # a registry's Subject column is the uid, not an id a measurement sheet uses
+    try:
+        out["dataset_config"] = str(record_import(
+            root=repo.root, kind=plan.kind, filename=Path(plan.source_name or "spreadsheet").name,
+            sheet=str(plan.sheet or "0"), path=plan.source_path, recipe=recipe_name, roles=roles,
+            identifier_columns=identifier_columns, batch_id=plan.batch_id, visit=plan.visit_id,
+            modality=plan.modality, pipeline_id=plan.pipeline_id, rows=rows))
+    except Exception as exc:  # noqa: BLE001 (the data is written; only the record failed)
+        out["dataset_config_error"] = str(exc)
 
 
 def check_import(repo: Any, df: pd.DataFrame, plan: ImportPlan) -> ImportCheck:
@@ -761,7 +920,7 @@ def check_import(repo: Any, df: pd.DataFrame, plan: ImportPlan) -> ImportCheck:
     if plan.is_registry:
         return _check_registry(repo, df, plan)
     index = _subject_index(repo)
-    rows, entries, problems = build_rows(df, plan, index=index)
+    rows, entries, problems = build_rows(df, plan, index=index, regions=_plan_regions(repo, plan))
     check = ImportCheck(rows=rows, entries=entries, problems=problems)
     if index is not None and plan.role_column("subject"):
         check.resolution = resolve_subject_column(df, plan, index)[1]
@@ -875,14 +1034,16 @@ def _variable_entries_for_write(repo: Any, entries: list[dict[str, Any]], domain
 
 
 def apply_import(repo: Any, df: pd.DataFrame, plan: ImportPlan, *, ops: list[dict[str, Any]] | None = None,
-                 rebuild_index: bool = True, recipe_name: str = "", progress: Any = None) -> dict[str, Any]:
+                 rebuild_index: bool = True, recipe_name: str = "", header: int = 0,
+                 progress: Any = None) -> dict[str, Any]:
     """Write the import: pipeline entry, measurement rows (per the write mode), variables, subject
-    ids, the recipe; then the query index. Returns counts."""
+    ids, the recipe; record it in the dataset's ``dataset.json``; then the query index. Returns counts."""
     say = progress or (lambda _m: None)
     if plan.is_registry:
-        return _apply_registry(repo, df, plan, ops=ops, rebuild_index=rebuild_index, recipe_name=recipe_name, say=say)
+        return _apply_registry(repo, df, plan, ops=ops, rebuild_index=rebuild_index, recipe_name=recipe_name,
+                               header=header, say=say)
     index = _subject_index(repo)
-    rows, entries, problems = build_rows(df, plan, index=index)
+    rows, entries, problems = build_rows(df, plan, index=index, regions=_plan_regions(repo, plan))
     if rows.empty:
         raise ValueError("; ".join(problems) or "Nothing to import.")
     table = plan.table
@@ -952,7 +1113,8 @@ def apply_import(repo: Any, df: pd.DataFrame, plan: ImportPlan, *, ops: list[dic
         except Exception as exc:  # noqa: BLE001
             result["subjects_error"] = str(exc)
     if recipe_name:
-        result["recipe"] = str(save_recipe(repo, recipe_name, plan, ops or []))
+        result["recipe"] = str(save_recipe(repo, recipe_name, plan, ops or [], header=header))
+    _record(repo, plan, recipe_name, int(result.get("written", len(rows))), result)
     if rebuild_index:
         say("Rebuilding the query index…")
         repo.build_sqlite_index()
@@ -1010,6 +1172,13 @@ def load_recipe(repo: Any, name: str) -> dict[str, Any]:
     return payload
 
 
+def _plan_regions(repo: Any, plan: ImportPlan) -> dict[str, tuple[str, str]] | None:
+    """The region vocabulary an image *plan* with a region column matches against."""
+    if plan.kind != "image" or not any(c.role in ("region", "region_label") for c in plan.columns):
+        return None
+    return region_vocabulary(repo, plan.modality) or None
+
+
 def known_regions(repo: Any, modality: str = "") -> pd.DataFrame:
     """Distinct ``(modality, variable_id, region_id, region_label, pipeline_id)`` of the image table."""
     if not repo.catalog.table_exists("image_measurements"):
@@ -1031,7 +1200,9 @@ __all__ = [
     "MODES",
     "MODE_LABELS",
     "NAME_PATTERNS",
+    "IMAGE_ROLES",
     "ROLES",
+    "SINGLE_ROLES",
     "ROW_SPECIFIC_OPS",
     "VALUE_KINDS",
     "apply_import",
@@ -1042,6 +1213,8 @@ __all__ = [
     "describe_op",
     "guess_plan",
     "known_regions",
+    "region_key",
+    "region_vocabulary",
     "list_recipes",
     "load_recipe",
     "logical_keys",

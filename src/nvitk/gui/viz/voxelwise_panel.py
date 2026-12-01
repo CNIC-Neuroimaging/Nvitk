@@ -8,7 +8,7 @@ TOF CoW workflow takes).
 
 The window's job beyond collecting those inputs is the **intersection readout**:
 
-    412 images matched · 388 in cohort 4dflow_v3 · 371 complete cases
+    412 images matched · 388 in cohort 4dflow_v1 · 371 complete cases
 
 That is the single most common thing to get wrong, it is cheap to compute before anything is
 merged, and once ``randomise`` has run for an hour a wrong count is indistinguishable from a right

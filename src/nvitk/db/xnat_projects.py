@@ -2,7 +2,7 @@
 
 The projects, their classifiers and the visit labels come from the XNAT rules in force
 (:mod:`nvitk.db.config.xnat_rules`: ``xnat_rules.json``, or the packaged empty default). The names below are kept for the code that
-imports them; they are read from those rules when this module loads.
+imports them; they are read from the current dataset's rules each time they are used.
 """
 
 from __future__ import annotations
@@ -18,22 +18,13 @@ ClassifierName = str
 
 
 def _visits() -> dict[str, str]:
-    """Named visit labels from the dataset config (``plaque``, ``pesa_brain``, ``ia_pet_v5``...)."""
+    """Named visit labels from the dataset config."""
     try:
         from nvitk.db.config.dataset_config import load_dataset_config
 
         return dict(load_dataset_config().visits)
     except Exception:  # noqa: BLE001 (an unreadable dataset config must not break XNAT access)
         return {}
-
-
-_RULES = load_xnat_rules()
-
-VISIT_PLAQUE = _visits().get("plaque", "3")
-VISIT_PESA_BRAIN = _visits().get("pesa_brain", _RULES.default_visit_label or "4")
-VISIT_IA_PET_V5 = _visits().get("ia_pet_v5", "5")
-
-VISIT_LABEL_BY_PROJECT: dict[str, str] = dict(_RULES.visit_labels)
 
 
 def visit_label_for_project(project_id: str) -> str:
@@ -70,19 +61,9 @@ def _project_specs() -> dict[str, XnatProjectSpec]:
     return out
 
 
-XNAT_PROJECTS: dict[str, XnatProjectSpec] = _project_specs()
-
-PESA_BRAIN_SEQUENCES: tuple[str, ...] = (
-    XNAT_PROJECTS["PESA_Brain"].default_sequences if "PESA_Brain" in XNAT_PROJECTS else ()
-)
-IA_PET_V5_SEQUENCES: tuple[str, ...] = (
-    XNAT_PROJECTS["IA_PET_V5"].default_sequences if "IA_PET_V5" in XNAT_PROJECTS else ()
-)
-
-
 def list_xnat_project_ids() -> list[str]:
-    """Sorted ids of every registered :data:`XNAT_PROJECTS` entry."""
-    return sorted(XNAT_PROJECTS.keys())
+    """Sorted ids of the projects in the current dataset's XNAT rules."""
+    return sorted(_project_specs())
 
 
 def _normalize_cohort_token(token: str) -> str:
@@ -104,10 +85,11 @@ def resolve_xnat_project_cohort_token(subjects: str | None) -> str | None:
     if len(tokens) != 1:
         return None
     token = tokens[0]
-    if token in XNAT_PROJECTS:
+    specs = _project_specs()
+    if token in specs:
         return token
     key = _normalize_cohort_token(token)
-    for spec in XNAT_PROJECTS.values():
+    for spec in specs.values():
         if key in {
             _normalize_cohort_token(spec.project_id),
             _normalize_cohort_token(spec.cohort_id),
@@ -121,10 +103,11 @@ def get_xnat_project(project_id: str) -> XnatProjectSpec:
     """Return the registered :class:`XnatProjectSpec` for *project_id*; raises ``KeyError`` (listing
     known ids) if unregistered."""
     key = str(project_id).strip()
-    if key not in XNAT_PROJECTS:
-        known = ", ".join(list_xnat_project_ids())
+    specs = _project_specs()
+    if key not in specs:
+        known = ", ".join(sorted(specs)) or "none yet"
         raise KeyError(f"Unknown XNAT project {key!r}; known: {known}")
-    return XNAT_PROJECTS[key]
+    return specs[key]
 
 
 def default_sequences_for_project(project_id: str) -> tuple[str, ...]:
@@ -141,7 +124,7 @@ def build_default_xnat_sequences_csv() -> str:
     """Union of every registered project's default sequence keys (deduplicated, stable order)."""
     merged: list[str] = []
     seen: set[str] = set()
-    for spec in XNAT_PROJECTS.values():
+    for spec in _project_specs().values():
         for seq in spec.default_sequences:
             if seq not in seen:
                 seen.add(seq)
@@ -252,6 +235,24 @@ def classify_scan_for_project(
         scan_id=scan_id,
         experiment_label=experiment_label,
     )
+
+
+_LIVE = {
+    "XNAT_PROJECTS": lambda: _project_specs(),
+    "VISIT_LABEL_BY_PROJECT": lambda: dict(load_xnat_rules().visit_labels),
+    "VISIT_PLAQUE": lambda: _visits().get("plaque", "3"),
+    "VISIT_PESA_BRAIN": lambda: _visits().get("pesa_brain", load_xnat_rules().default_visit_label or "4"),
+    "VISIT_IA_PET_V5": lambda: _visits().get("ia_pet_v5", "5"),
+    "PESA_BRAIN_SEQUENCES": lambda: _project_specs().get("PESA_Brain", None) and _project_specs()["PESA_Brain"].default_sequences or (),
+    "IA_PET_V5_SEQUENCES": lambda: _project_specs().get("IA_PET_V5", None) and _project_specs()["IA_PET_V5"].default_sequences or (),
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Module constants older code imports, read from the current dataset's rules on access."""
+    if name in _LIVE:
+        return _LIVE[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 __all__ = [

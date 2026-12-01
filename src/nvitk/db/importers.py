@@ -55,14 +55,32 @@ def _dataset_config():
     return load_dataset_config()
 
 
-_CONFIG = _dataset_config()
+# Columns that may hold the subject id / visit / session / date (first present wins), and the other
+# names the dataset config gives, read from the current dataset's ``dataset.json`` each time: the
+# GUI's imports keep adding to it. The old module constants (``_subject_candidates()``...) still
+# resolve, through ``__getattr__`` at the end of this module.
+def _subject_candidates() -> list[str]:
+    return list(_dataset_config().subject_columns)
 
-#: Columns that may hold the subject id / visit / session / date, first present wins. From the
-#: dataset config's ``id_columns`` (:mod:`nvitk.db.config.dataset_config`).
-SUBJECT_UID_CANDIDATES = list(_CONFIG.subject_columns)
-VISIT_CANDIDATES = list(_CONFIG.visit_columns)
-SESSION_CANDIDATES = list(_CONFIG.session_columns)
-DATE_CANDIDATES = list(_CONFIG.date_columns)
+
+def _visit_candidates() -> list[str]:
+    return list(_dataset_config().visit_columns)
+
+
+def _session_candidates() -> list[str]:
+    return list(_dataset_config().session_columns)
+
+
+def _date_candidates() -> list[str]:
+    return list(_dataset_config().date_columns)
+
+
+def _default_visit_label() -> str:
+    return _dataset_config().default_visit_label
+
+
+def _local_project_id() -> str:
+    return _dataset_config().local_project_id
 
 
 def _image_measurement_session_id_series(raw: pd.DataFrame) -> pd.Series:
@@ -72,7 +90,7 @@ def _image_measurement_session_id_series(raw: pd.DataFrame) -> pd.Series:
     ``drop_duplicates`` / merges treat rows inconsistently after Parquet round-trips, which
     shows up as duplicated subjects. Missing or blank session is stored as ``""``.
     """
-    column = _first_matching_column(raw, SESSION_CANDIDATES)
+    column = _first_matching_column(raw, _session_candidates())
     if column is None:
         return pd.Series([""] * len(raw), dtype="string")
     return raw[column].astype("string").fillna("").str.strip().astype("string")
@@ -109,21 +127,10 @@ def _timeseries_wide_frame_columns(all_columns: list, *, reserved: set[str]) -> 
         if _column_name_is_timeseries_frame_index(column):
             out.append(column)
     return out
-ID_NAMESPACE_EXACT = set(_CONFIG.namespace_exact)
-#: Column-name prefixes that mark an identifier rather than a variable.
-ID_PREFIXES: tuple[str, ...] = tuple(_CONFIG.identifier_prefixes)
-LOCAL_PROJECT_ID = _CONFIG.local_project_id
-VISIT_PLAQUE = _CONFIG.visits.get("plaque", "3")
-VISIT_PESA_BRAIN = _CONFIG.visits.get("pesa_brain", _CONFIG.default_visit_label)
-VISIT_IA_PET_V5 = _CONFIG.visits.get("ia_pet_v5", "5")
-DEFAULT_VISIT_LABEL = _CONFIG.default_visit_label
-PLAQUE_SOURCE_FILENAME = _CONFIG.plaque_source_filename
 ID_SOURCE_PESABRAIN_EXCEL = "pesabrain_excel"
 ID_SOURCE_XNAT = "xnat"
 ID_SOURCE_DERIVED = "derived"
 
-#: Clinical columns an image sheet repeats; skipped when its measurements are melted.
-CLINICAL_METADATA_COLUMNS = set(_CONFIG.clinical_metadata_columns)
 
 
 @dataclass(frozen=True)
@@ -150,15 +157,16 @@ def _specs_from_config(config: Any) -> dict[str, list[SourceSpec]]:
     }
 
 
-#: Importable sources by file name, from the dataset config's ``sources`` (out of the box, the
-#: PESA-Brain spreadsheets).
-PESABRAIN_DB_SPECS: dict[str, list[SourceSpec]] = _specs_from_config(_CONFIG)
+def _db_specs() -> dict[str, list[SourceSpec]]:
+    """Importable sources by file name: the dataset config's ``sources`` entries the one-shot
+    importer can replay (those naming a ``source_kind``)."""
+    return _specs_from_config(_dataset_config())
 
 
 def list_pesabrain_sources() -> list[dict[str, Any]]:
     """Flatten the ``PESABRAIN_DB_SPECS`` registry into a list of source-metadata dicts, for listing/CLI display."""
     rows: list[dict[str, Any]] = []
-    for filename, specs in sorted(PESABRAIN_DB_SPECS.items()):
+    for filename, specs in sorted(_db_specs().items()):
         for spec in specs:
             rows.append(
                 {
@@ -183,10 +191,10 @@ def _matching_pesabrain_specs(
     source_kind: str | None = None,
 ) -> list[SourceSpec]:
     """Look up registered :class:`SourceSpec` entries for *filename*, optionally filtered by sheet/kind."""
-    matches = list(PESABRAIN_DB_SPECS.get(filename, []))
+    matches = list(_db_specs().get(filename, []))
     if not matches:
         # Sources may name a glob (``Clinical_*.xlsx``): a dated export matches without a code change.
-        matches = [SourceSpec(**entry) for entry in _CONFIG.specs_for_file(filename)]
+        matches = [SourceSpec(**entry) for entry in _dataset_config().specs_for_file(filename)]
     if sheet is not None:
         matches = [spec for spec in matches if spec.sheet == sheet]
     if source_kind is not None:
@@ -202,11 +210,12 @@ def _default_pesabrain_batch_id() -> str:
 def _is_identifier_column(column: str) -> bool:
     """True when a column name looks like a subject/session identifier (by suffix or known prefix)."""
     normalized = normalize_variable_id(str(column))
-    if normalized in ID_NAMESPACE_EXACT:
+    cfg = _dataset_config()
+    if normalized in {normalize_variable_id(n) for n in cfg.namespace_exact}:
         return True
     if normalized.endswith("_id") or normalized.endswith("_uid"):
         return True
-    if any(normalized.startswith(prefix) for prefix in ID_PREFIXES):
+    if any(normalized.startswith(prefix) for prefix in cfg.identifier_prefixes):
         return True
     return False
 
@@ -215,13 +224,13 @@ def _measurement_skip_columns(raw: pd.DataFrame, *, domain: str) -> set[Any]:
     """Columns to exclude when melting wide measurement sheets into long form."""
     skip: set[Any] = {
         "subject_uid",
-        _first_matching_column(raw, SUBJECT_UID_CANDIDATES),
-        _first_matching_column(raw, SESSION_CANDIDATES),
-        _first_matching_column(raw, VISIT_CANDIDATES),
-        _first_matching_column(raw, DATE_CANDIDATES),
+        _first_matching_column(raw, _subject_candidates()),
+        _first_matching_column(raw, _session_candidates()),
+        _first_matching_column(raw, _visit_candidates()),
+        _first_matching_column(raw, _date_candidates()),
     }
     if domain == "image":
-        skip |= CLINICAL_METADATA_COLUMNS
+        skip |= set(_dataset_config().clinical_metadata_columns)
     for column in raw.columns:
         col_str = str(column)
         if col_str.startswith("Unnamed:"):
@@ -373,7 +382,7 @@ def ensure_subject_uid(df: pd.DataFrame, *, candidates: list[str] | None = None,
         out["subject_uid"] = out["subject_uid"].astype("string")
         return out
 
-    subject_column = _first_matching_column(out, candidates or SUBJECT_UID_CANDIDATES)
+    subject_column = _first_matching_column(out, candidates or _subject_candidates())
     if subject_column is not None:
         raw = out[subject_column].astype("string")
         out["subject_uid"] = raw
@@ -684,12 +693,12 @@ def harvest_sessions_from_frame(
     default_visit_label: str | None = None,
 ) -> pd.DataFrame:
     """Extract session rows (uid, visit, scanner, acquisition date) from *raw* and upsert into ``sessions``."""
-    session_column = _first_matching_column(raw, SESSION_CANDIDATES)
+    session_column = _first_matching_column(raw, _session_candidates())
     if session_column is None:
         return pd.DataFrame()
 
-    date_column = _first_matching_column(raw, DATE_CANDIDATES)
-    visit_column = _first_matching_column(raw, VISIT_CANDIDATES)
+    date_column = _first_matching_column(raw, _date_candidates())
+    visit_column = _first_matching_column(raw, _visit_candidates())
     scanner_column = _first_matching_column(raw, ["scanner"])
     scans_column = _first_matching_column(raw, ["scans"])
 
@@ -707,7 +716,7 @@ def harvest_sessions_from_frame(
         {
             "session_uid": session_uids,
             "subject_uid": subject_uids,
-            "project_id": LOCAL_PROJECT_ID,
+            "project_id": _local_project_id(),
             "experiment_label": session_labels,
             "modality": modality or "mr",
             "visit_label": raw[visit_column].astype("string") if visit_column else pd.Series([default_visit_label if default_visit_label else pd.NA] * len(raw), dtype="string"),
@@ -768,7 +777,7 @@ def _clinical_frame(
         source_file=source_path.name,
         source_sheet=sheet_name,
     )
-    default_visit = default_visit_label if default_visit_label is not None else DEFAULT_VISIT_LABEL
+    default_visit = default_visit_label if default_visit_label is not None else _default_visit_label()
     frame = pd.DataFrame(
         {
             "subject_uid": raw["subject_uid"].astype("string").where(raw["subject_uid"].notna(), pd.NA),
@@ -882,8 +891,8 @@ def _parse_generic_clinical_wide(
             default_visit_label=default_visit_label,
         )
 
-    visit_column = _first_matching_column(raw, VISIT_CANDIDATES)
-    date_column = _first_matching_column(raw, DATE_CANDIDATES)
+    visit_column = _first_matching_column(raw, _visit_candidates())
+    date_column = _first_matching_column(raw, _date_candidates())
     skip_columns = _measurement_skip_columns(raw, domain="clinical")
     measurements: list[pd.DataFrame] = []
     variables: list[dict[str, Any]] = []
@@ -957,8 +966,8 @@ def _parse_generic_image_wide(
             modality=modality,
         )
 
-    session_column = _first_matching_column(raw, SESSION_CANDIDATES)
-    date_column = _first_matching_column(raw, DATE_CANDIDATES)
+    session_column = _first_matching_column(raw, _session_candidates())
+    date_column = _first_matching_column(raw, _date_candidates())
     skip_columns = _measurement_skip_columns(raw, domain="image")
     measurements: list[pd.DataFrame] = []
     variables: list[dict[str, Any]] = []
@@ -1028,7 +1037,7 @@ def _parse_image_timeseries_long(
     frame_index = pd.to_numeric(raw.get("frame"), errors="coerce").astype("Int64")
     region_label = raw.get("vessel", pd.Series([pd.NA] * len(raw), dtype="string")).astype("string")
     region_id = raw.get("vessel_code", region_label).astype("string").map(_region_id)
-    date_column = _first_matching_column(raw, DATE_CANDIDATES)
+    date_column = _first_matching_column(raw, _date_candidates())
 
     measurements: list[pd.DataFrame] = []
     variables: list[dict[str, Any]] = []
@@ -1409,11 +1418,11 @@ def normalize_measurement_visit_ids(repo: DataRepo) -> None:
         if not clinical.empty and "visit_id" in clinical.columns:
             clinical = clinical.copy()
             if "source_file" in clinical.columns:
-                plaque = clinical["source_file"].astype("string") == PLAQUE_SOURCE_FILENAME
-                clinical.loc[plaque, "visit_id"] = VISIT_PLAQUE
-                clinical.loc[~plaque, "visit_id"] = VISIT_PESA_BRAIN
+                plaque = clinical["source_file"].astype("string") == _dataset_config().plaque_source_filename
+                clinical.loc[plaque, "visit_id"] = __getattr__("VISIT_PLAQUE")
+                clinical.loc[~plaque, "visit_id"] = __getattr__("VISIT_PESA_BRAIN")
             else:
-                clinical["visit_id"] = VISIT_PESA_BRAIN
+                clinical["visit_id"] = __getattr__("VISIT_PESA_BRAIN")
             repo.write_table(
                 "clinical_measurements",
                 clinical,
@@ -1423,7 +1432,7 @@ def normalize_measurement_visit_ids(repo: DataRepo) -> None:
         cognitive = repo.get("cognitive_measurements", cohort_id=False)
         if not cognitive.empty and "visit_id" in cognitive.columns:
             cognitive = cognitive.copy()
-            cognitive["visit_id"] = VISIT_PESA_BRAIN
+            cognitive["visit_id"] = __getattr__("VISIT_PESA_BRAIN")
             repo.write_table(
                 "cognitive_measurements",
                 cognitive,
@@ -1440,7 +1449,7 @@ def prune_redundant_local_sessions(repo: DataRepo) -> pd.DataFrame:
         return sessions
 
     has_canonical = (
-        sessions[sessions["project_id"].astype("string") != LOCAL_PROJECT_ID]["subject_uid"]
+        sessions[sessions["project_id"].astype("string") != _local_project_id()]["subject_uid"]
         .dropna()
         .astype("string")
         .unique()
@@ -1449,7 +1458,7 @@ def prune_redundant_local_sessions(repo: DataRepo) -> pd.DataFrame:
         return sessions
 
     canonical_set = set(has_canonical)
-    is_local = sessions["project_id"].astype("string") == LOCAL_PROJECT_ID
+    is_local = sessions["project_id"].astype("string") == _local_project_id()
     is_redundant = sessions["subject_uid"].astype("string").isin(canonical_set)
     pruned = sessions.loc[~(is_local & is_redundant)].copy()
     repo.write_table("sessions", pruned, provenance={"importer": "prune_redundant_local_sessions"})
@@ -1571,7 +1580,7 @@ def import_source_spec(
             sheet_name=spec.sheet,
             source_batch_id=source_batch_id,
             modality="mr",
-            default_visit_label=spec.default_visit_label or DEFAULT_VISIT_LABEL,
+            default_visit_label=spec.default_visit_label or _default_visit_label(),
         )
     if spec.source_kind == "clinical_wide":
         return _parse_generic_clinical_wide(
@@ -1618,7 +1627,7 @@ def import_pesabrain_db_directory(
     cohort_uids: set[str] = set()
 
     for source_path in list_excel_sources(base):
-        specs = PESABRAIN_DB_SPECS.get(source_path.name, [])
+        specs = _db_specs().get(source_path.name, [])
         matched_sheets = {spec.sheet for spec in specs}
         try:
             workbook = pd.ExcelFile(source_path)
@@ -1786,3 +1795,28 @@ def main(dataset_root: Path, db_base_path: Path, build_sqlite_index: bool, pipel
 
 if __name__ == "__main__":
     main()
+
+
+_LIVE_NAMES = {
+    "SUBJECT_UID_CANDIDATES": _subject_candidates,
+    "VISIT_CANDIDATES": _visit_candidates,
+    "SESSION_CANDIDATES": _session_candidates,
+    "DATE_CANDIDATES": _date_candidates,
+    "DEFAULT_VISIT_LABEL": _default_visit_label,
+    "LOCAL_PROJECT_ID": _local_project_id,
+    "ID_NAMESPACE_EXACT": lambda: set(_dataset_config().namespace_exact),
+    "ID_PREFIXES": lambda: tuple(_dataset_config().identifier_prefixes),
+    "CLINICAL_METADATA_COLUMNS": lambda: set(_dataset_config().clinical_metadata_columns),
+    "PLAQUE_SOURCE_FILENAME": lambda: _dataset_config().plaque_source_filename,
+    "VISIT_PLAQUE": lambda: _dataset_config().visits.get("plaque", "3"),
+    "VISIT_PESA_BRAIN": lambda: _dataset_config().visits.get("pesa_brain", _dataset_config().default_visit_label),
+    "VISIT_IA_PET_V5": lambda: _dataset_config().visits.get("ia_pet_v5", "5"),
+    "PESABRAIN_DB_SPECS": _db_specs,
+}
+
+
+def __getattr__(name: str) -> Any:
+    """The module constants older code imports, read from the current dataset's config on access."""
+    if name in _LIVE_NAMES:
+        return _LIVE_NAMES[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

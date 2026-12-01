@@ -90,27 +90,52 @@ def _preset_from_config(entry: dict[str, Any]) -> PipelinePresetSpec:
     )
 
 
-#: Pipelines the Data browser can walk on disk, from the dataset config's ``local_presets``.
-PRESET_REGISTRY: tuple[PipelinePresetSpec, ...] = tuple(
-    _preset_from_config(entry) for entry in _dataset_config().local_presets
+#: nvitk's own pipelines the Data browser can walk on disk: their roots come from ``sge.json``
+#: through the pipeline's config module, so nothing about them belongs to a dataset.
+BUILTIN_PRESETS: tuple[dict[str, Any], ...] = (
+    {"preset_id": "qvtpy", "label": "QVTPy (4D flow)", "config_module": "nvitk.pipes.qvtpy.config",
+     "layout": "flat", "subject_globs": ["*"]},
+    {"preset_id": "pesa_health", "label": "PESA-Health (Dixon + CT-PET)",
+     "config_module": "nvitk.pipes.pesa_health.common.paths", "layout": "batch", "subject_globs": ["*"],
+     "show_batch": True, "pesa_health_layout": True},
 )
 
-# PESA-Health on disk:  NIFTI_ROOT / <cohort> / PESA* / *.nii.gz
-#                    RESULTS_ROOT / <cohort> / res_* / PESA* / ...
-PESA_HEALTH_SUBJECT_GLOBS: tuple[str, ...] = next(
-    (p.subject_globs for p in PRESET_REGISTRY if p.pesa_health_layout), ("PESA*",)
-)
+
+def preset_registry() -> tuple[PipelinePresetSpec, ...]:
+    """The built-in presets, then the current dataset's ``local_presets`` (same id: the dataset's wins)."""
+    entries: dict[str, dict[str, Any]] = {str(e["preset_id"]): dict(e) for e in BUILTIN_PRESETS}
+    try:
+        for entry in _dataset_config().local_presets:
+            pid = str(entry.get("preset_id") or "")
+            if pid:
+                entries[pid] = {**entries.get(pid, {}), **dict(entry)}
+    except Exception:  # noqa: BLE001 (an unreadable dataset config keeps the built-ins)
+        pass
+    return tuple(_preset_from_config(e) for e in entries.values())
+
+
+def _pesa_health_subject_globs() -> tuple[str, ...]:
+    return next((p.subject_globs for p in preset_registry() if p.pesa_health_layout), ("*",))
+
+
+def __getattr__(name: str) -> Any:
+    """``PRESET_REGISTRY`` / ``PESA_HEALTH_SUBJECT_GLOBS``, read from the current dataset on access."""
+    if name == "PRESET_REGISTRY":
+        return preset_registry()
+    if name == "PESA_HEALTH_SUBJECT_GLOBS":
+        return _pesa_health_subject_globs()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def list_pipeline_preset_ids() -> list[str]:
-    """Ids of every registered pipeline data-browser preset, in registry order."""
-    return [p.preset_id for p in PRESET_REGISTRY]
+    """Ids of every Data-browser preset, in registry order."""
+    return [p.preset_id for p in preset_registry()]
 
 
 def get_pipeline_preset(preset_id: str) -> PipelinePresetSpec:
-    """Look up the registered :class:`PipelinePresetSpec` for *preset_id*; raises ``KeyError``
-    (listing known ids) if unregistered."""
-    for spec in PRESET_REGISTRY:
+    """Look up the :class:`PipelinePresetSpec` for *preset_id*; raises ``KeyError`` (listing known
+    ids) if there is none."""
+    for spec in preset_registry():
         if spec.preset_id == preset_id:
             return spec
     known = ", ".join(list_pipeline_preset_ids())
@@ -127,9 +152,14 @@ def _path_from_config(mod: Any, name: str) -> Path | None:
 
 
 def _is_cohort_dir_name(name: str) -> bool:
-    """Cohort folder under NIFTI/DICOM/RESULTS roots (not a subject), by the dataset config's
-    ``cohort_dir_rules``."""
-    return _dataset_config().is_cohort_dir_name(name)
+    """Cohort (batch) folder under the NIFTI/DICOM/RESULTS roots of a batch layout: by the dataset
+    config's ``cohort_dir_rules`` when it has any, else every visible folder that is not a results
+    stage (``res_*``): a batch layout is ``<root>/<batch>/<subject>`` by definition."""
+    cfg = _dataset_config()
+    rules = cfg.cohort_dir_rules or {}
+    if any(rules.get(k) for k in ("accept_regex", "accept_upper_prefixes", "accept_prefixes")):
+        return cfg.is_cohort_dir_name(name)
+    return bool(name) and not name.startswith(".") and not name.startswith("res_")
 
 
 def list_local_cohorts(
@@ -153,9 +183,9 @@ def list_local_cohorts(
 
 
 def _cohort_has_pesa_subjects(nifti_root: Path, cohort: str) -> bool:
-    """True if *cohort*'s NIfTI folder contains any PESA-Health subject directories."""
+    """True if *cohort*'s NIfTI folder contains any subject directories."""
     base = nifti_root / cohort
-    return bool(_list_subject_dirs(base, PESA_HEALTH_SUBJECT_GLOBS))
+    return bool(_list_subject_dirs(base, _pesa_health_subject_globs()))
 
 
 def resolve_pesa_health_batch(

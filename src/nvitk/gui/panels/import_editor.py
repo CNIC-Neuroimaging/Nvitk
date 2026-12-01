@@ -18,6 +18,12 @@ dataset…* with the table shown there). The library side is :mod:`nvitk.db.stag
 * **Columns** (right): one row per column: use, role, variable (existing ones offered), region and
   its label (images; the regions this variable already has are offered), unit, value kind, how
   many values parse as numbers, and whether it is a new variable, a new region or an update.
+* **Regions (territories)** of image measurements come two ways. A wide sheet has one column per
+  region: give each column its region (or *Split names…*). A long sheet has one row per subject and
+  region: mark the column naming it as *Region (territory)* (``territorio``, ``vessel_code``… are
+  recognised), optionally another as *Region label*, and a *Frame* column for time series. Each
+  row then takes its own region; a name the dataset already has in another spelling (``L ICA`` for
+  ``LICA``) joins that region, and the hint lists the new ones.
 * **Check** shows what the import would write (new rows, replaced values, unchanged, new
   variables / regions / pipeline version, unknown subjects); **Import** asks once more, writes in
   the background, saves the recipe if asked and rebuilds the query index.
@@ -66,11 +72,17 @@ from nvitk.gui.core.widgets import IconButton, hint_label
 P_COLUMN, P_ROLE, P_VARIABLE, P_REGION, P_REGION_LABEL, P_UNIT, P_KIND, P_VALUES, P_STATUS = range(9)
 PLAN_HEADERS = ("Column", "Role", "Variable", "Region", "Region label", "Unit", "Kind", "Values", "Status")
 ROLE_LABELS = {
-    "value": "value", "subject": "subject id", "session": "session", "visit": "visit", "date": "date", "skip": "skip",
+    "value": "value", "subject": "subject id", "session": "session", "visit": "visit", "date": "date",
+    "region": "region (territory)", "region_label": "region label", "frame": "frame", "skip": "skip",
 }
 #: How the kinds read in the Kind picker.
 _KIND_LABELS = {"subjects": "subjects (registry: ids per subject)"}
-ROLE_COLORS = {"subject": "blue", "session": "cyan", "visit": "cyan", "date": "cyan", "skip": None, "value": "green"}
+#: How the identifier kinds read in the "Subject ids are" choice.
+_NAMESPACE_LABELS = {"subject_uid": "subject uid", "session": "image / session code", "seqn": "SEQN",
+                     "patient_id": "patient id", "xnat_subject": "XNAT subject label"}
+
+ROLE_COLORS = {"subject": "blue", "session": "cyan", "visit": "cyan", "date": "cyan", "region": "orange",
+               "region_label": "orange", "frame": "orange", "skip": None, "value": "green"}
 
 
 def _hue(name: str | None) -> QColor | None:
@@ -107,6 +119,7 @@ class _CatalogWorker(ThreadWorker):
                 index = SubjectIndex.load(repo)
                 out["id_namespaces"] = index.namespaces()
                 out["n_subjects"] = index.n_subjects
+                out["subject_index"] = index
             except Exception:  # noqa: BLE001
                 out["id_namespaces"], out["n_subjects"] = [], 0
             try:
@@ -155,9 +168,8 @@ class _ImportWorker(ThreadWorker):
     def run(self) -> None:
         repo, frame, plan, ops, recipe, header, rebuild = self._args
         try:
-            result = si.apply_import(repo, frame, plan, ops=ops, rebuild_index=rebuild, progress=self.progress.emit)
-            if recipe:
-                result["recipe"] = str(si.save_recipe(repo, recipe, plan, ops, header=header))
+            result = si.apply_import(repo, frame, plan, ops=ops, rebuild_index=rebuild, recipe_name=recipe,
+                                     header=header, progress=self.progress.emit)
             self.done.emit(result)
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(f"{type(exc).__name__}: {exc}")
@@ -275,6 +287,7 @@ class ImportEditor(QWidget):
         from nvitk.gui.core.dataset_root import dataset_bus
 
         dataset_bus().changed.connect(lambda _r: self._load_catalog())
+        self._pending_recipe = ""
         self._load_catalog()
         self._sync_kind()
         if frame is not None:
@@ -388,6 +401,7 @@ class ImportEditor(QWidget):
             "subjects those ids belong to, whatever id the sheet uses.")
         self._id_ns.addItem("Auto (best match)", "auto")
         self._id_ns.currentIndexChanged.connect(lambda _i: self._invalidate_check())
+        self._id_ns.currentIndexChanged.connect(lambda _i: self._refresh_plan_table())
         self._id_ns_label = QLabel("Subject ids are")
         mid.addRow(self._id_ns_label, self._id_ns)
         self._unknown = QComboBox()
@@ -584,13 +598,32 @@ class ImportEditor(QWidget):
         self._id_ns.clear()
         self._id_ns.addItem("Auto (best match)", "auto")
         for ns, n in catalog.get("id_namespaces") or []:
-            self._id_ns.addItem(f"{ns}  ({n:,})", ns)
+            self._id_ns.addItem(f"{_NAMESPACE_LABELS.get(ns, ns)}  ({n:,})", ns)
         found = self._id_ns.findData(current_ns)
         self._id_ns.setCurrentIndex(max(found, 0))
         self._id_ns.blockSignals(False)
         self._plan_hint.setText(f"Dataset: {catalog.get('root')}  ·  {int(catalog.get('n_subjects') or 0):,} subject(s)")
         self._modality_changed()
         self._sync_kind()
+        self._apply_pending_recipe()
+
+    def replay(self, recipe: str, *, sheet: str = "") -> None:
+        """Re-import with a saved recipe: select *sheet*, then apply *recipe* (once the dataset is read)."""
+        if sheet and self._sheet.findText(sheet) >= 0 and self._sheet.currentText() != sheet:
+            self._sheet.setCurrentText(sheet)
+            self._reload_file()
+        self._pending_recipe = recipe
+        if self._repo is not None:
+            self._apply_pending_recipe()
+
+    def _apply_pending_recipe(self) -> None:
+        name, self._pending_recipe = self._pending_recipe, ""
+        if not name or self._frame is None:
+            return
+        if self._recipes.findText(name) < 0:
+            self._recipes.addItem(name)
+        self._recipes.setCurrentText(name)
+        self._apply_recipe()
 
     def _default_visit(self) -> str | None:
         try:
@@ -644,6 +677,22 @@ class ImportEditor(QWidget):
         if registry != was_registry and self._frame is not None and not self._frame.empty:
             # A registry's columns mean something else (identifiers, not variables): guess again.
             self._plans = si.guess_plan(self._frame, self.kind(), repo=self._repo, source_name=self._source_name)
+        was_image = getattr(self, "_last_image", image)
+        self._last_image = image
+        if not image:
+            for plan in self._plans:
+                if plan.role in si.IMAGE_ROLES:
+                    plan.role = "skip"  # region / frame columns mean nothing for clinical sheets
+        elif not was_image and self._frame is not None and not self._frame.empty:
+            # Now an image sheet: a region / region label / frame column is looked for by name.
+            taken = {p.role for p in self._plans}
+            by_name = {p.column: p for p in self._plans}
+            for guess in si.guess_plan(self._frame, "image", repo=self._repo, source_name=self._source_name):
+                plan = by_name.get(guess.column)
+                if guess.role in si.IMAGE_ROLES and guess.role not in taken and plan is not None \
+                        and plan.role in ("value", "skip"):
+                    plan.role = guess.role
+                    taken.add(guess.role)
         for widget in (self._modality, self._modality_label, self._pipeline_box, self._pipeline_label):
             widget.setVisible(image)
         for widget in (self._visit, self._visit_label):
@@ -703,6 +752,7 @@ class ImportEditor(QWidget):
     def plan(self) -> si.ImportPlan:
         return si.ImportPlan(
             kind=self.kind(), source_name=self._source_edit.text().strip() or self._source_name or "spreadsheet",
+            source_path=self._path or "",
             sheet=self._sheet.currentText() or "0", batch_id=self._batch.text().strip(),
             modality=self._modality.currentText().strip().lower() if self.kind() == "image" else "",
             pipeline_id=self._pipeline_id() if self.kind() == "image" else "",
@@ -799,7 +849,7 @@ class ImportEditor(QWidget):
         if missing:
             guessed = si.guess_plan(self._frame[missing], self.kind(), repo=self._repo, source_name=self._source_name)
             for plan in guessed:
-                if plan.role in ("subject", "session", "visit", "date") and any(
+                if plan.role in si.SINGLE_ROLES and any(
                         p.role == plan.role for p in self._plans if p.column in columns):
                     plan.role = "value"
                     plan.variable_id = plan.variable_id or plan.column.lower()
@@ -870,7 +920,7 @@ class ImportEditor(QWidget):
         plan = self._plan(column)
         menu.addAction("Rename…", lambda: self._rename(column))
         roles = menu.addMenu("Role")
-        for role in si.ROLES:
+        for role in self._roles():
             action = roles.addAction(ROLE_LABELS[role])
             action.setCheckable(True)
             action.setChecked(plan is not None and plan.role == role)
@@ -1046,8 +1096,8 @@ class ImportEditor(QWidget):
                     from nvitk.db.storage import normalize_variable_id
 
                     plan.variable_id = normalize_variable_id(plan.column)
-        if fields.get("role") in ("subject", "session", "visit", "date"):
-            # One column per id role.
+        if fields.get("role") in si.SINGLE_ROLES:
+            # One column per id role (and per region / region label / frame column).
             for plan in self._plans:
                 if plan.column not in columns and plan.role == fields["role"]:
                     plan.role = "skip"
@@ -1140,6 +1190,12 @@ class ImportEditor(QWidget):
             known_pids = {str(p.get("pipeline_id")) for p in self._catalog.get("pipelines") or []}
             if pid and pid not in known_pids:
                 return "existing variable · new pipeline version", "cyan"
+            region_column = self._region_column()
+            if region_column:
+                new = self._new_row_regions(vid)
+                if new:
+                    return f"existing variable · {len(new)} new region(s) from {region_column}", "cyan"
+                return f"existing variable: values update (regions from {region_column})", "green"
             if region and region not in regions:
                 return f"existing variable · new region {region}", "cyan"
             if not region and regions:
@@ -1165,6 +1221,7 @@ class ImportEditor(QWidget):
 
         # One list model shared by every row's variable combo (a wide sheet has hundreds of rows).
         self._variable_model = QStringListModel([str(e["variable_id"]) for e in self._variables()], self)
+        region_column = self._region_column()
         for row, plan in enumerate(self._plans):
             item = QTableWidgetItem(plan.column)
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
@@ -1172,9 +1229,9 @@ class ImportEditor(QWidget):
             item.setToolTip("Untick to skip the column")
             table.setItem(row, P_COLUMN, item)
             role = QComboBox()
-            for key in si.ROLES:
+            for key in self._roles():
                 role.addItem(ROLE_LABELS[key], key)
-            role.setCurrentIndex(si.ROLES.index(plan.role))
+            role.setCurrentIndex(max(0, role.findData(plan.role)))
             role.currentIndexChanged.connect(lambda _i, c=plan.column, w=role: self._set_fields([c], role=w.currentData()))
             table.setCellWidget(row, P_ROLE, role)
             is_value = plan.role == "value"
@@ -1194,6 +1251,10 @@ class ImportEditor(QWidget):
                 reg.setItemData(reg.count() - 1, rlabel, Qt.ToolTipRole)
             reg.setCurrentText(plan.region_id)
             reg.setEnabled(is_value)
+            if is_value and region_column:
+                reg.lineEdit().setPlaceholderText(f"from {region_column}")
+                reg.setToolTip(f"Each row's region comes from the column {region_column}; a region here only "
+                               "fills rows that name none")
             reg.lineEdit().editingFinished.connect(
                 lambda c=plan.column, w=reg: self._edit_field(c, "region_id", w.currentText()))
             reg.activated.connect(lambda _i, c=plan.column, w=reg: self._edit_field(c, "region_id", w.currentText()))
@@ -1230,10 +1291,84 @@ class ImportEditor(QWidget):
         table.resizeColumnToContents(P_ROLE)
         n_values = len([p for p in self._plans if p.role == "value" and p.variable_id])
         subject = next((p.column for p in self._plans if p.role == "subject"), None)
+        region_text = ""
+        if self.kind() == "image":
+            region_text = (f"; region column: {region_column} ({self._region_count_text()})" if region_column
+                           else "; regions: per column (or mark a column as Region for one row per region)")
         self._plan_hint.setText(
-            f"{n_values} value column(s); subject id column: {subject or 'none (mark one)'}. "
-            f"Dataset: {self._catalog.get('root', '…')}")
+            f"{n_values} value column(s); subject id column: {subject or 'none (mark one)'}"
+            f"{self._subject_match_text(subject)}{region_text}. Dataset: {self._catalog.get('root', '…')}")
         self._building = False
+
+    def _roles(self) -> list[str]:
+        """The roles a column can take for the current kind (region / frame only for images)."""
+        return [r for r in si.ROLES if self.kind() == "image" or r not in si.IMAGE_ROLES]
+
+    def _region_column(self) -> str | None:
+        """The column naming each row's region (image sheets in long form), if one is marked."""
+        if self.kind() != "image":
+            return None
+        return next((p.column for p in self._plans if p.role == "region"), None) or \
+            next((p.column for p in self._plans if p.role == "region_label"), None)
+
+    def _row_region_keys(self) -> dict[str, str]:
+        """:func:`~nvitk.db.staged_import.region_key` → raw value of the region column's values."""
+        column = self._region_column()
+        frame = self._frame
+        if not column or frame is None or column not in frame.columns:
+            return {}
+        return {si.region_key(v): str(v) for v in frame[column].dropna().astype(str).str.strip().unique() if str(v)}
+
+    def _known_region_keys(self, variable: str | None = None) -> set[str]:
+        """Keys of the regions the dataset has (for *variable*, or any of this modality)."""
+        regions = self._catalog.get("regions")
+        if regions is None or regions.empty:
+            return set()
+        sub = regions
+        if variable:
+            sub = sub[sub["variable_id"].astype(str) == variable]
+        keys = {si.region_key(r) for r in sub["region_id"].dropna().astype(str)}
+        return keys | {si.region_key(r) for r in sub["region_label"].dropna().astype(str)}
+
+    def _new_row_regions(self, variable: str) -> list[str]:
+        known = self._known_region_keys(variable)
+        return [raw for key, raw in self._row_region_keys().items() if key and key not in known]
+
+    def _region_count_text(self) -> str:
+        rows = self._row_region_keys()
+        known = self._known_region_keys()
+        new = [raw for key, raw in rows.items() if key not in known]
+        text = f"{len(rows)} region(s)"
+        if known and new:
+            text += f", {len(new)} new: {', '.join(new[:6])}{'…' if len(new) > 6 else ''}"
+        elif known:
+            text += ", all known"
+        return text
+
+    def _subject_match_text(self, column: str | None) -> str:
+        """`` — read as <namespace>: n of m ids match`` for the subject column, under the chosen (or
+        best-matching) identifier kind; empty without a dataset index."""
+        index = (self._catalog or {}).get("subject_index")
+        frame = self._frame
+        if not column or index is None or frame is None or column not in frame.columns or self.kind() == "subjects":
+            return ""
+        values = frame[column].dropna().unique()
+        chosen = str(self._id_ns.currentData() or "auto")
+        try:
+            if chosen == "auto":
+                counts = index.match_counts(values)
+                if not counts:
+                    return f" — none of its {len(values):,} ids is known to the dataset"
+                ns, n = counts[0]
+            else:
+                from nvitk.db.subjects import id_key
+
+                ns = chosen
+                known = index._by_ns.get(ns, {})
+                n = sum(1 for v in values if id_key(v) in known)
+        except Exception:  # noqa: BLE001
+            return ""
+        return f" — read as {_NAMESPACE_LABELS.get(ns, ns)}: {n:,} of {len(values):,} ids match"
 
     def _edit_field(self, column: str, field: str, value: str) -> None:
         if self._building:

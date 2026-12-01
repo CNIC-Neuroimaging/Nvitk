@@ -73,7 +73,7 @@ matters because it defines what "the ICA flow" means:
 |---|---|
 | L/R ICA, basilar | one LOC each, preferably on a shared axial plane at maximum axial alignment |
 | A1 / M1 / P1 | one `init` LOC at the midpoint of the stage-3 centerline (before the flood); fallbacks: trunk ↔ side-branch intersections |
-| A2 / M2 / P2 | one `mid` LOC on the label's trunk (its longest path from the A1 / M1 / P1), published as `LACA_A2` … `RPCA_P2` (pipeline `4dflow_v4`) |
+| A2 / M2 / P2 | one `mid` LOC on the label's trunk (its longest path from the A1 / M1 / P1), published as `LACA_A2` … `RPCA_P2` (pipeline `4dflow_v1`) |
 | ACA fallback | AComm / circle-of-Willis junction stations when named side branches are missing |
 | Venous sinuses | arc midpoint **inside stage 3's venous mask** (`venous_mask.nii.gz`, the one the sinuses were named on); the SSS/STR pair is then separated away from the confluence, and a transverse sinus falls back to its longest in-mask segment |
 

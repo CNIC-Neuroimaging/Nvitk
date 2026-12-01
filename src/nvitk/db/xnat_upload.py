@@ -220,6 +220,26 @@ def _get_or_create_resource(experiment: Any, resource_label: str) -> Any:
     return _create_xnat_resource(experiment, resource_label)
 
 
+def _stale_resource_files(experiment: Any, resource_label: str, local_root: Path,
+                          local_files: list[Path]) -> list[Any]:
+    """The files of the experiment's *resource_label* that *local_files* (under *local_root*)
+    do not have, by their path inside the resource; empty when the resource does not exist."""
+    resources = getattr(experiment, "resources", None)
+    if resources is None or resource_label not in resources:
+        return []
+    resource = resources[resource_label]
+    clear = getattr(resource, "clearcache", None)
+    if callable(clear):
+        clear()  # the listing is cached: an upload just changed it
+    keep = {f.relative_to(local_root).as_posix() for f in local_files}
+    stale = []
+    for remote in list(resource.files.values()):
+        path = str(getattr(remote, "path", "") or getattr(remote, "id", "")).lstrip("/")
+        if path and path not in keep:
+            stale.append(remote)
+    return stale
+
+
 def xnat_resource_has_files(experiment: Any, resource_label: str) -> bool:
     """Return True when *resource_label* exists on *experiment* and has files."""
     resources = getattr(experiment, "resources", None)
@@ -251,11 +271,14 @@ def upload_directory_to_xnat_resource(
     local_dir: Path | str,
     *,
     overwrite: bool = False,
+    replace: bool = False,
     dry_run: bool = False,
 ) -> int:
     """Upload *local_dir* to an experiment resource via xnatpy ``upload_dir``.
 
-    Returns the number of files that would be / were uploaded.
+    *replace* makes the resource a mirror of *local_dir*: once the upload went through, the
+    resource's files that *local_dir* does not have (left by earlier runs) are deleted. Nothing is
+    deleted when the upload fails. Returns the number of files that would be / were uploaded.
     """
     root = Path(local_dir).expanduser().resolve()
     if not root.is_dir():
@@ -264,9 +287,11 @@ def upload_directory_to_xnat_resource(
     files = iter_upload_files(root)
     n_files = len(files)
     if dry_run:
+        stale = _stale_resource_files(experiment, resource_label, root, files) if replace else []
         log.info(
             f"[dry-run] would POST resource {resource_label!r} "
             f"<- {root} ({n_files} file(s), overwrite={overwrite})"
+            + (f" and delete {len(stale)} file(s) it no longer has" if replace else "")
         )
         return n_files
 
@@ -305,7 +330,13 @@ def upload_directory_to_xnat_resource(
                 f"XNAT resource {resource_label!r} does not support upload_dir "
                 f"(got {type(resource).__name__})"
             )
-        upload_dir(str(upload_root), overwrite=overwrite)
+        upload_dir(str(upload_root), overwrite=overwrite or replace)
+        if replace:
+            stale = _stale_resource_files(experiment, resource_label, upload_root, files)
+            for remote in stale:
+                remote.delete()
+            if stale:
+                log.info(f"resource {resource_label!r}: deleted {len(stale)} file(s) of earlier runs")
         return len(files)
     finally:
         if staging_root is not None and staging_root.is_dir():

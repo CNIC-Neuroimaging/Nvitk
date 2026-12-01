@@ -3,9 +3,9 @@
 nvitk keeps its site configuration in JSON files: ``sge.json`` (cluster settings and
 pipeline path roots), ``settings.json`` (the dataset), ``atlas.json`` (atlas locations),
 ``xnat.json`` (XNAT connection profile), ``external_tools.json`` (third-party tool locations)
-and ``gui.json`` (window layout the GUI manages for itself), plus the optional ``dataset.json``
-and ``xnat_rules.json``. This module is the single place that decides *where those files
-live*.
+and ``gui.json`` (window layout the GUI manages for itself). This module is the single place that
+decides *where those files live*. (A dataset's own ``dataset.json`` / ``xnat_rules.json`` live in
+the dataset, see :mod:`nvitk.db.config`.)
 
 It exists because the previous arrangement had three separate copies of a
 ``_find_repo_root()`` that ascended from ``__file__`` looking for ``pyproject.toml`` and
@@ -53,8 +53,6 @@ FILE_ENV_VARS: dict[str, str] = {
     "atlas.json": "NVITK_ATLAS_JSON",
     "xnat.json": "NVITK_XNAT_CONFIG",
     "gui.json": "NVITK_GUI_JSON",
-    "dataset.json": "NVITK_DATASET_CONFIG",
-    "xnat_rules.json": "NVITK_XNAT_RULES",
 }
 
 #: Files a person fills in. ``gui.json`` is excluded: the GUI writes it, and

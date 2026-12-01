@@ -93,8 +93,8 @@ T1_FEATURES: tuple[str, ...] = (
     "t1_subcortical_volume",
 )
 FLAIR_FEATURES: tuple[str, ...] = ("wmh_dist", "wmh_freq", "wmh_les", "wmh_reg")
-#: The stage-7 report's variables (``tof_morpho_v2``) first, then the legacy Excel aggregates that
-#: only ``tof_morpho_v1`` publishes, so a saved config naming one of those still resolves.
+#: The stage-7 report's variables (``tof_morpho_v1``) first, then the aggregates the publisher
+#: falls back to for runs without ``vessel_summary.csv``.
 TOF_FEATURES: tuple[str, ...] = tuple(dict.fromkeys(
     (*REPORT_FEATURES, *REPORT_LESION_COLUMNS, *_MORPHO_SCALAR_VARS)
 ))
@@ -870,7 +870,7 @@ def build_feature_territory_frame(
         raise ValueError(f"Unknown pipeline kind {pipeline_kind!r}.")
 
     variable_id = resolve_feature_id(feature)
-    # ``latest`` is only an alias on some pipelines (e.g. 4dflow_v3). Treat it as
+    # ``latest`` is only an alias on some pipelines (e.g. 4dflow_v1). Treat it as
     # "catalog default for this modality" so ASL / T1 / FLAIR / TOF resolve too.
     raw_pipeline = (pipeline or "").strip()
     if not raw_pipeline or raw_pipeline.lower() in {"latest", "default", "current", "last"}:

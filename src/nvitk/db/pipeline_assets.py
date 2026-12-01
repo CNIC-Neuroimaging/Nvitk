@@ -29,27 +29,46 @@ XNAT_RESOURCE_4DFLOWS = "4dflows"
 
 from nvitk.db.config.xnat_rules import load_xnat_rules as _load_xnat_rules
 
-#: ``pipeline_resources`` of the XNAT rules in force (label -> slot, pipeline id, name...).
-_RESOURCES: dict[str, dict[str, Any]] = _load_xnat_rules().pipeline_resources
 
-# Indexed / synced by nvitk-xnat-pipeline-sync (bundle trees).
-QVTPY_PIPELINE_RESOURCES: tuple[str, ...] = tuple(k for k, v in _RESOURCES.items() if v.get("bundle"))
+def pipeline_resources() -> dict[str, dict[str, Any]]:
+    """``pipeline_resources`` of the current dataset's XNAT rules (label -> slot, pipeline id, name...)."""
+    return dict(_load_xnat_rules().pipeline_resources)
 
-# Downloadable experiment resources shown in the Data / QC browsers.
-GUI_PIPELINE_RESOURCES: tuple[str, ...] = tuple(k for k, v in _RESOURCES.items() if v.get("gui"))
 
-PIPELINE_RESOURCE_TO_SLOT: dict[str, str] = {k: str(v["asset_slot"]) for k, v in _RESOURCES.items()}
+def bundle_resources() -> tuple[str, ...]:
+    """Resource labels indexed / synced as bundle trees (``nvitk-xnat-pipeline-sync``)."""
+    return tuple(k for k, v in pipeline_resources().items() if v.get("bundle"))
 
-PIPELINE_RESOURCE_TO_PIPELINE_ID: dict[str, str] = {
-    k: str(v.get("pipeline_id") or f"{k}_v1") for k, v in _RESOURCES.items()
+
+def gui_resources() -> tuple[str, ...]:
+    """Downloadable experiment resources shown in the Data / QC browsers."""
+    return tuple(k for k, v in pipeline_resources().items() if v.get("gui"))
+
+
+def pipeline_filter_slots() -> tuple[str, ...]:
+    """Pipeline slots the Data browser always offers as filters (even with an empty catalog)."""
+    return _load_xnat_rules().pipeline_filter_slots or tuple(
+        str(v["asset_slot"]) for v in pipeline_resources().values()
+    )
+
+
+#: The module constants older code imports, read from the current dataset's rules on access.
+_LIVE = {
+    "QVTPY_PIPELINE_RESOURCES": bundle_resources,
+    "GUI_PIPELINE_RESOURCES": gui_resources,
+    "PIPELINE_RESOURCE_TO_SLOT": lambda: {k: str(v["asset_slot"]) for k, v in pipeline_resources().items()},
+    "PIPELINE_RESOURCE_TO_PIPELINE_ID": lambda: {k: str(v.get("pipeline_id") or f"{k}_v1")
+                                                 for k, v in pipeline_resources().items()},
+    "PIPELINE_RESOURCE_TO_NAME": lambda: {k: str(v.get("name") or k) for k, v in pipeline_resources().items()},
+    "PIPELINE_FILTER_SLOTS": pipeline_filter_slots,
 }
 
-PIPELINE_RESOURCE_TO_NAME: dict[str, str] = {k: str(v.get("name") or k) for k, v in _RESOURCES.items()}
 
-# Always-available filter slots for the Data browser (even if catalog is empty).
-PIPELINE_FILTER_SLOTS: tuple[str, ...] = _load_xnat_rules().pipeline_filter_slots or tuple(
-    PIPELINE_RESOURCE_TO_SLOT.values()
-)
+def __getattr__(name: str) -> Any:
+    if name in _LIVE:
+        return _LIVE[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 _DEFAULT_QVTPY_QC_STAGES: tuple[str, ...] = (
     "stage2",
@@ -65,14 +84,16 @@ def resource_label_to_asset_slot(resource_label: str) -> str:
     """Map an XNAT/local pipeline resource label (e.g. ``eicab``) to its ``asset_slot`` name, falling
     back to ``pipeline_<label>`` for unregistered labels."""
     key = str(resource_label).strip().lower()
-    return PIPELINE_RESOURCE_TO_SLOT.get(key, f"pipeline_{key}")
+    spec = pipeline_resources().get(key) or {}
+    return str(spec.get("asset_slot") or f"pipeline_{key}")
 
 
 def resource_label_to_pipeline_id(resource_label: str) -> str:
     """Map a pipeline resource label to its canonical ``pipeline_id``, falling back to
     ``pipeline_<label>`` for unregistered labels."""
     key = str(resource_label).strip().lower()
-    return PIPELINE_RESOURCE_TO_PIPELINE_ID.get(key, f"pipeline_{key}")
+    spec = pipeline_resources().get(key)
+    return str(spec.get("pipeline_id") or f"{key}_v1") if spec is not None else f"pipeline_{key}"
 
 
 def _is_nifti(path: Path) -> bool:
@@ -183,7 +204,7 @@ def _bundle_asset_row(
     :func:`describe_local_pipeline_resource`) as JSON metadata."""
     slot = resource_label_to_asset_slot(resource_label)
     pipeline_id = resource_label_to_pipeline_id(resource_label)
-    pipeline_name = PIPELINE_RESOURCE_TO_NAME.get(resource_label, resource_label)
+    pipeline_name = str((pipeline_resources().get(resource_label) or {}).get("name") or resource_label)
     meta: dict[str, Any] = {
         "resource_label": resource_label,
         "asset_slot": slot,
@@ -217,7 +238,7 @@ def _bundle_asset_row(
 def register_local_pipeline_tree(
     results_root: str | Path,
     *,
-    resources: Iterable[str] = QVTPY_PIPELINE_RESOURCES,
+    resources: Iterable[str] | None = None,
     source: str = "local_pipeline",
     source_batch_id: str | None = None,
     required_qvtpy_stages: Iterable[str] = _DEFAULT_QVTPY_QC_STAGES,
@@ -229,11 +250,12 @@ def register_local_pipeline_tree(
 
     batch = source_batch_id or f"local_pipeline_{utc_now_iso().replace(':', '').replace('-', '')}"
     rows: list[dict[str, Any]] = []
-    resource_set = {str(r).strip().lower() for r in resources if str(r).strip()}
+    bundles = bundle_resources()
+    resource_set = {str(r).strip().lower() for r in (bundles if resources is None else resources) if str(r).strip()}
 
     for subject_dir in sorted(p for p in root.iterdir() if p.is_dir()):
         subject_uid = subject_dir.name
-        for resource_label in QVTPY_PIPELINE_RESOURCES:
+        for resource_label in bundles:
             if resource_label not in resource_set:
                 continue
             resource_dir = subject_dir / resource_label
@@ -263,7 +285,7 @@ def upsert_local_pipeline_assets(
     repo: DataRepo,
     results_root: str | Path,
     *,
-    resources: Iterable[str] = QVTPY_PIPELINE_RESOURCES,
+    resources: Iterable[str] | None = None,
     source: str = "local_pipeline",
     source_batch_id: str | None = None,
     required_qvtpy_stages: Iterable[str] = _DEFAULT_QVTPY_QC_STAGES,

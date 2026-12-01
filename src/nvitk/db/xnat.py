@@ -30,7 +30,7 @@ from nvitk.core.logger import Logger
 log = Logger()
 
 from .importers import upsert_cohort_membership_for_subjects
-from .repo import DEFAULT_COHORT_ID, DataRepo
+from .repo import DataRepo
 from .storage import utc_now_iso
 from .xnat_config import XnatConnectionConfig, load_xnat_profile, resolve_xnat_connection
 
@@ -841,9 +841,9 @@ def _project_subject_pipeline_asset_slots(repo: Any, project_id: str) -> dict[st
     if assets.empty or "asset_slot" not in assets.columns:
         return {}
 
-    from nvitk.db.pipeline_assets import PIPELINE_FILTER_SLOTS
+    from nvitk.db.pipeline_assets import pipeline_filter_slots
 
-    pipeline_slots = set(PIPELINE_FILTER_SLOTS)
+    pipeline_slots = set(pipeline_filter_slots())
     out: dict[str, set[str]] = {}
 
     # Bundle rows keyed by pipeline_* asset_slot.
@@ -956,6 +956,16 @@ def sync_xnat_project(
         visit_label_for_project,
     )
 
+    from collections import Counter
+
+    from nvitk.db.config.xnat_rules import ensure_project, record_series, series_seen
+
+    # A project refreshed for the first time joins the dataset's XNAT rules (default rule set,
+    # cohort named like the project); its series descriptions are recorded below, so the ones no
+    # rule maps yet can be mapped from the GUI before the next refresh.
+    ensure_project(config.project, root=repo.root)
+    series_counts: Counter[str] = Counter()
+
     subject_labels = resolve_subject_labels(
         catalog_path=catalog_path,
         subjects=subjects,
@@ -1033,6 +1043,10 @@ def sync_xnat_project(
                 session_uid = f"{config.project}:{experiment_label}"
 
                 scans = list(getattr(experiment, "scans", {}).values())
+                for scan in scans:
+                    description = str(_coalesce_attr(scan, "series_description", "type", "label") or "").strip()
+                    if description:
+                        series_counts[description] += 1
                 classified_scans: list[tuple[Any, str, str, str, dict[str, Any]]] = []
                 try:
                     project_spec = get_xnat_project(config.project)
@@ -1205,7 +1219,11 @@ def sync_xnat_project(
             provenance={"source": "xnat", "project": config.project, "server": config.server},
         )
 
-    cohort_resolved = (cohort_id or "").strip() or DEFAULT_COHORT_ID
+    try:
+        project_cohort = get_xnat_project(config.project).cohort_id
+    except KeyError:
+        project_cohort = ""
+    cohort_resolved = (cohort_id or "").strip() or project_cohort or config.project
     synced_subjects = sorted({str(u) for u in synced_uids if u})
     if synced_subjects:
         upsert_cohort_membership_for_subjects(
@@ -1215,6 +1233,11 @@ def sync_xnat_project(
             source_batch_id=source_batch_id,
             membership_source="sync_xnat_project",
         )
+
+    if series_counts:
+        record_series(config.project, series_counts, root=repo.root, merge=bool(subject_labels))
+        unmapped = [r for r in series_seen(config.project, root=repo.root) if not r["sequence"]]
+        frames["unmapped series"] = pd.DataFrame(unmapped, columns=["project_id", "series_description", "count", "sequence"])
 
     if build_sqlite_index:
         repo.build_sqlite_index()
@@ -1236,8 +1259,8 @@ def sync_xnat_project(
     "--project",
     type=str,
     default=None,
-    help="XNAT project identifier (overrides config / XNAT_PROJECT). "
-    "Registered: PESA_Brain, IA_PET_V5.",
+    help="XNAT project identifier (overrides the profile's default_project / XNAT_PROJECT). "
+    "A project not yet in the dataset's XNAT rules is added to them.",
 )
 @_click_option("--user", type=str, default=None, help="XNAT username.")
 @_click_option("--password", type=str, default=None, help="XNAT password (prefer env, keyring, or netrc).")
@@ -1317,7 +1340,13 @@ def main(
         skip_existing=skip_existing,
         build_sqlite_index=build_sqlite_index,
     )
+    unmapped = frames.pop("unmapped series", None)
     click.echo(f"Synced tables: {', '.join(name for name, frame in frames.items() if not frame.empty)}")
+    if unmapped is not None and not unmapped.empty:
+        click.echo(f"{len(unmapped)} series description(s) no rule maps yet (map them in the GUI's XNAT scan "
+                   "mapping, or `nvitk-config test-xnat-rules`):")
+        for row in unmapped.head(20).itertuples():
+            click.echo(f"  {row.series_description!r}  ({row.count} scans)")
 
 
 if __name__ == "__main__":

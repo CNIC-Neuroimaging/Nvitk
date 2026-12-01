@@ -1,25 +1,76 @@
 {
   "$schema": "nvitk-dataset-config/1",
   "name": "default",
-  "description": "Packaged fallback used when no dataset.json is configured: generic identifier columns and no sources.",
+  "description": "Packaged starting point of a dataset's dataset.json: generic identifier column names, nothing imported yet.",
   "id_columns": {
-    "subject": ["subject_uid", "subject_id", "participant_id", "patient_id", "subject"],
-    "visit": ["visit_id", "visit", "visit_label", "timepoint"],
-    "session": ["session_uid", "session_id", "experiment_label", "session"],
-    "date": ["date", "scan_date", "session_date", "acquisition_date"],
+    "subject": [
+      "subject_uid",
+      "subject_id",
+      "participant_id",
+      "patient_id",
+      "subject"
+    ],
+    "visit": [
+      "visit_id",
+      "visit",
+      "visit_label",
+      "timepoint"
+    ],
+    "session": [
+      "session_uid",
+      "session_id",
+      "experiment_label",
+      "session"
+    ],
+    "date": [
+      "date",
+      "scan_date",
+      "session_date",
+      "acquisition_date"
+    ],
+    "region": [
+      "region_id",
+      "region",
+      "territory",
+      "territory_id",
+      "territorio",
+      "vessel_code",
+      "vessel",
+      "vaso",
+      "roi",
+      "structure",
+      "estructura"
+    ],
+    "region_label": [
+      "region_label",
+      "region_name",
+      "territory_name",
+      "vessel_name",
+      "nombre_region"
+    ],
+    "frame": [
+      "frame_index",
+      "frame"
+    ],
     "namespace_exact": [
-      "subject_uid", "subject_id", "participant_id", "patient_id", "subject",
-      "session", "session_id", "visit", "visit_id", "sex", "birth_date"
+      "subject_uid",
+      "subject_id",
+      "participant_id",
+      "patient_id",
+      "subject",
+      "session",
+      "session_id",
+      "visit",
+      "visit_id",
+      "sex",
+      "birth_date"
     ],
     "identifier_prefixes": []
   },
   "local_project_id": "local_db",
-  "default_visit_label": "1",
+  "default_visit_label": "",
   "visits": {},
   "clinical_metadata_columns": [],
   "sources": [],
-  "local_presets": [],
-  "cohort_dir_rules": {
-    "reject_prefixes": ["."]
-  }
+  "local_presets": []
 }

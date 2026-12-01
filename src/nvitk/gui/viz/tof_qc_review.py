@@ -2,7 +2,7 @@
 
 The counterpart of the QVTPy measurement review (:mod:`nvitk.gui.viz.qc_review_panel`) for the
 TOF pipeline: one row per vessel (``region_id``) and measurement group, with the subject's values
-from ``image_measurements`` (pipeline ``tof_morpho_v2``), a status and a comment. Saving writes
+from ``image_measurements`` (pipeline ``tof_morpho_v1``), a status and a comment. Saving writes
 ``qc_status`` (and ``qc_comment`` where the table has it) onto every variable of the group for
 that vessel, through :func:`nvitk.db.qvtpy_qc.publish_qvtpy_qc_reviews`, the same writer the
 QVTPy review uses; :func:`subject_review_status` gives the subject list its ✓ / ◑ tags.
@@ -28,9 +28,10 @@ from qtpy.QtWidgets import (
 
 from nvitk.gui.core import design
 from nvitk.gui.core.widgets import hint_label
+from nvitk.pipes.qvtpy.common.morpho_db_publish import TOF_MORPHO_PIPELINE_ID
 
 #: Measurement pipeline reviewed here.
-TOF_PIPELINE_ID = "tof_morpho_v2"
+TOF_PIPELINE_ID = TOF_MORPHO_PIPELINE_ID
 
 #: Review group -> the variables one OK / FAIL covers (those a subject has are used).
 TOF_QC_GROUPS: dict[str, tuple[str, ...]] = {

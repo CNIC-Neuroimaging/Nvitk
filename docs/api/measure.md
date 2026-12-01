@@ -67,7 +67,7 @@ from nvitk.measure.voxelwise import run_voxelwise
 result = run_voxelwise(
     "/data/ASL_MNI", "results/asl_vs_lmca",
     include="*_s8_*",
-    cohort="4dflow_v3",                       # subjects that pipeline published
+    cohort="4dflow_v1",                       # subjects that pipeline published
     evs=["flow_mean__LMCA", "age_at_mri", "sex"],
     contrasts=["+flow_mean__LMCA:mca_positive"],
     n_perm=5000, tfce=True,
@@ -297,7 +297,7 @@ Credentials come from `NVITK_SGE_SSH_HOST` / `_USER` / `_PASSWORD`, then `--remo
 tool submit through a subprocess that has no tty.
 
 ```{code-block} bash
-nvitk-voxelwise run --image-dir /local/CBF_MNI --include '*_s8*' --cohort 4dflow_v3 \
+nvitk-voxelwise run --image-dir /local/CBF_MNI --include '*_s8*' --cohort 4dflow_v1 \
   --ev flow_mean__RMCA --ev age_at_mri --ev sex --ev Hematocrit \
   --contrast '0,1,0,0,0:rmca_positive' --prefilter 'flow_mean__RMCA>15' \
   --mask /local/atlas/brain_mni.nii \

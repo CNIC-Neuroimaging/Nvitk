@@ -28,6 +28,7 @@ nvitk-qvtpy --subject-dir /data/subj01 --stages stage0_c,stage1,stage2,stage3,st
 | `stage6` | `measure` | Per-LOC masked-plane flow / PI / RI from the phase volumes — see {doc}`qvtpy-hemodynamics`. |
 | `stage7` | `morphometrics`, `morpho` | TOF eICAB morphometrics — caliber/tortuosity/stenosis — see {doc}`qvtpy-morphometrics`. |
 | `stage8_xnat_upload` | `xnat_upload` | Uploads `eicab/` + `qvtpy/` results to the XNAT session (also standalone as `nvitk-qvtpy-xnat-upload`; requires stage 2–7 complete). |
+| — | `nvitk-qvtpy-sync-measurements` | Publishes stage-6 hemodynamics (`4dflow_v1`) and stage-7 morphometrics (`tof_morpho_v1`) into `image_measurements`, each results folder matched to its subject by any id it has; replaces the subjects' earlier rows. Also *Dataset setup → 7 · Pipeline results* in the GUI, with the XNAT upload. |
 | `stage9_autoqc` | `autoqc`, `qc` | DB-only QC scoring of published measurements — see {doc}`qvtpy-autoqc`. |
 
 ## Stage 1: the eICAB post-process
@@ -194,6 +195,10 @@ mask (up to the stage-4 `seg_4dflow.nii.gz` output) and optionally loading `locs
 
 .. click:: nvitk.pipes.qvtpy.run_flowshow:main
    :prog: nvitk-qvtpy-flowshow
+   :nested: full
+
+.. click:: nvitk.pipes.qvtpy.sync_measurements:main
+   :prog: nvitk-qvtpy-sync-measurements
    :nested: full
 
 .. click:: nvitk.pipes.qvtpy.xnat_upload:main

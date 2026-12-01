@@ -12,10 +12,10 @@ two sections, laid out like the PESA-Health review:
 
   - QVTPy: per vessel / territory flow metrics, autoQC colouring, *Mark as revised*
     (:class:`~nvitk.gui.viz.qc_review_panel.QcMeasurementsPanel`), into
-    ``image_measurements.qc_status`` (pipeline ``4dflow_v4``);
+    ``image_measurements.qc_status`` (pipeline ``4dflow_v1``);
   - eICAB: per vessel geometry / lesion / variant groups of the TOF morphometrics
     (:class:`~nvitk.gui.viz.tof_qc_review.TofReviewPanel`), into ``image_measurements.qc_status``
-    (pipeline ``tof_morpho_v2``);
+    (pipeline ``tof_morpho_v1``);
   - PESA-Health: per structure segmentation / measurement, tinted by the expected ranges, into
     ``pesa_health_qc_reviews``.
 

@@ -75,6 +75,25 @@ def _dataset_root_from_settings(block: dict[str, Any]) -> Path:
     return _default_dataset_root()
 
 
+def resolve_dataset_root(*, prefer_sge: bool | None = None) -> Path:
+    """The dataset root :func:`get_repo` opens, without opening it: the SGE root inside a cluster
+    job, else ``$NVITK_DATASET_ROOT`` (the GUI's dataset switch), else ``dataset.root``, else the
+    built-in default."""
+    from .settings_paths import load_dataset_settings_block, sge_dataset_root_path
+
+    use_sge = prefer_sge
+    if use_sge is None:
+        use_sge = os.environ.get("NVITK_SGE", "").lower() in ("1", "true", "yes")
+    if use_sge:
+        sge_root = sge_dataset_root_path(must_exist=True)
+        if sge_root is not None:
+            return sge_root
+    env_root = os.getenv("NVITK_DATASET_ROOT", "").strip()
+    if env_root:
+        return Path(env_root).expanduser().resolve()
+    return _dataset_root_from_settings(load_dataset_settings_block()).expanduser().resolve()
+
+
 def get_repo(
     *,
     prefer_sge: bool | None = None,
@@ -82,43 +101,14 @@ def get_repo(
     use_sqlite: bool | None = None,
     auto_scaffold: bool | None = None,
 ) -> DataRepo:
-    """Open :class:`DataRepo` using env, SGE root, or workstation settings."""
-    from .settings_paths import load_dataset_settings_block, sge_dataset_root_path
+    """Open :class:`DataRepo` at *root*, or at :func:`resolve_dataset_root`."""
+    from .settings_paths import load_dataset_settings_block
 
     block = load_dataset_settings_block()
     sqlite_index = block.get("sqlite_index", True) if use_sqlite is None else use_sqlite
     auto_scaff = block.get("auto_scaffold", False) if auto_scaffold is None else auto_scaffold
-
-    if root is not None:
-        return DataRepo(
-            root=Path(root).expanduser().resolve(),
-            use_sqlite=sqlite_index,
-            auto_scaffold=auto_scaff,
-        )
-
-    use_sge = prefer_sge
-    if use_sge is None:
-        use_sge = os.environ.get("NVITK_SGE", "").lower() in ("1", "true", "yes")
-
-    if use_sge:
-        sge_root = sge_dataset_root_path(must_exist=True)
-        if sge_root is not None:
-            log.info("Using SGE dataset root: %s", sge_root)
-            return DataRepo(root=sge_root, use_sqlite=sqlite_index, auto_scaffold=auto_scaff)
-
-    env_root = os.getenv("NVITK_DATASET_ROOT", "").strip()
-    if env_root:
-        return DataRepo(
-            root=Path(env_root).expanduser().resolve(),
-            use_sqlite=sqlite_index,
-            auto_scaffold=auto_scaff,
-        )
-
-    return DataRepo(
-        root=_dataset_root_from_settings(block).expanduser().resolve(),
-        use_sqlite=sqlite_index,
-        auto_scaffold=auto_scaff,
-    )
+    target = Path(root).expanduser().resolve() if root is not None else resolve_dataset_root(prefer_sge=prefer_sge)
+    return DataRepo(root=target, use_sqlite=sqlite_index, auto_scaffold=auto_scaff)
 
 
 def get_repo_from_settings(

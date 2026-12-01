@@ -209,6 +209,7 @@ nvitk-cvit = "nvitk.pipes.cvit.run:main"
 nvitk-cvit-infer = "nvitk.pipes.cvit.stage4_infer:main"
 nvitk-tensorboard = "nvitk.core.tensorboard:main"
 nvitk-qvtpy-flowshow = "nvitk.pipes.qvtpy.run_flowshow:main"
+nvitk-qvtpy-sync-measurements = "nvitk.pipes.qvtpy.sync_measurements:main"
 nvitk-qvtpy-xnat-upload = "nvitk.pipes.qvtpy.xnat_upload:main"
 nvitk-qvtpy-autoqc = "nvitk.pipes.qvtpy.stage9_autoqc:main"
 

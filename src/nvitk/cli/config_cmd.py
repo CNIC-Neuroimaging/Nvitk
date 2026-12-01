@@ -1,10 +1,10 @@
 """``nvitk-config``: inspect and scaffold nvitk's configuration.
 
 nvitk reads its site settings from JSON files (``sge.json``, ``settings.json``,
-``atlas.json``, ``xnat.json``, ``gui.json``, which the GUI writes for itself, and the optional
-``dataset.json`` and ``xnat_rules.json`` describing how a dataset is imported and how XNAT scans
-are classified)
-found in a configuration directory. This command answers the three questions a
+``atlas.json``, ``xnat.json``, and ``gui.json``, which the GUI writes for itself) found in a
+configuration directory. A dataset's own settings (``dataset.json``, ``xnat_rules.json``) are not
+here: they live in the dataset's ``catalog/`` folder and grow with its imports; ``validate``
+checks them too. This command answers the three questions a
 new install raises: *where does that directory go*, *which file am I using*, and
 *what do I have to fill in*.
 
@@ -31,12 +31,10 @@ from nvitk.core import config_paths
 #: rather than only from a source checkout.
 TEMPLATE_DIR = Path(__file__).resolve().parent / "config_templates"
 
-CONFIG_FILES = (
-    "sge.json", "settings.json", "atlas.json", "xnat.json", "gui.json", "dataset.json", "xnat_rules.json",
-)
+CONFIG_FILES = ("sge.json", "settings.json", "atlas.json", "xnat.json", "gui.json")
 
-#: Files that are optional: without them nvitk uses its packaged (empty) defaults.
-OPTIONAL_FILES = ("dataset.json", "xnat_rules.json")
+#: The working dataset's own settings, in its ``catalog/`` folder (checked by ``validate``).
+DATASET_FILES = ("dataset.json", "xnat_rules.json")
 
 #: Keys whose value is an opaque blob rather than a setting: printing a few
 #: hundred characters of base64 into a settings listing helps nobody.
@@ -203,19 +201,9 @@ def validate_cmd() -> None:
     for name in CONFIG_FILES:
         source = config_paths.config_file(name)
         if source is None:
-            if name in OPTIONAL_FILES:
-                click.echo(f"{name}: not found (optional; the packaged empty default is used)")
-            else:
-                click.echo(f"{name}: not found")
+            click.echo(f"{name}: not found")
             continue
         doc = config_paths.load_json(name) if name != "xnat.json" else _read_any(source)
-        schema_problems = _schema_problems(name, doc)
-        if schema_problems:
-            problems += len(schema_problems)
-            click.echo(click.style(f"{name}: {len(schema_problems)} problem(s)", fg="red"))
-            for line in schema_problems:
-                click.echo(f"   {line}")
-            continue
         pending = _placeholders(doc)
         if pending:
             problems += len(pending)
@@ -225,26 +213,36 @@ def validate_cmd() -> None:
         else:
             click.echo(click.style(f"{name}: ok", fg="green"))
 
+    problems += _validate_dataset_files()
+
     if problems:
         click.echo(
-            f"\n{problems} setting(s) still hold template placeholders. "
+            f"\n{problems} setting(s) still hold template placeholders or problems. "
             "Anything you do not need can be deleted rather than filled in — "
             "nvitk reports a missing key by name when a command actually requires it."
         )
         raise SystemExit(1)
 
 
-def _schema_problems(name: str, doc: dict) -> list[str]:
-    """Schema and cross-reference problems of the optional dataset / XNAT rules files."""
-    if name == "dataset.json":
-        from nvitk.db.config.dataset_config import validate
+def _validate_dataset_files() -> int:
+    """Check the working dataset's ``dataset.json`` / ``xnat_rules.json``; returns the problem count."""
+    from nvitk.db.config import dataset_config, xnat_rules
 
-        return validate(doc)
-    if name == "xnat_rules.json":
-        from nvitk.db.config.xnat_rules import validate
-
-        return validate(doc)
-    return []
+    problems = 0
+    for name, module in zip(DATASET_FILES, (dataset_config, xnat_rules)):
+        path = module.config_path()
+        if path is None:
+            click.echo(f"{name}: not created yet in the working dataset (created by its imports / XNAT refreshes)")
+            continue
+        found = module.validate(_read_any(path))
+        if found:
+            problems += len(found)
+            click.echo(click.style(f"{name}: {len(found)} problem(s)  ({path})", fg="red"))
+            for line in found:
+                click.echo(f"   {line}")
+        else:
+            click.echo(click.style(f"{name}: ok  ({path})", fg="green"))
+    return problems
 
 
 @main.command("test-xnat-rules")

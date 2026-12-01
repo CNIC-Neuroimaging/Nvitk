@@ -11,8 +11,12 @@ orientation, asset slot). Here each classifier's rules are a table, edited in pl
 * rules are added, removed and reordered (the first rule that matches wins);
 * the **tester** classifies descriptions typed one per line against the rules *as edited*
   (nothing has to be saved first) and says which rule decided each one;
-* **Save** validates the whole document against the schema and writes it to the configured
-  ``xnat_rules.json`` (or, when none exists yet, to the configuration folder).
+* **Series no rule maps yet**: the series descriptions the dataset's XNAT refreshes met that the
+  rules (as edited) leave out; select some and **Map…** to turn them into a rule;
+* **Rule set…** edits a whole rule set as JSON (quality filter, experiment steps such as Dixon
+  stations); **Import…** takes projects and rule sets from another ``xnat_rules.json``;
+* **Save** validates the whole document and writes it to the dataset's own
+  ``catalog/xnat_rules.json`` (created on the first save).
 """
 
 from __future__ import annotations
@@ -30,7 +34,10 @@ from qtpy.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
     QHBoxLayout,
+    QLineEdit,
     QHeaderView,
     QMessageBox,
     QPlainTextEdit,
@@ -126,6 +133,15 @@ class XnatRulesEditor(QWidget):
             button = IconButton(name, tip, icon_size=14)
             button.clicked.connect(lambda _=False, f=slot: f())
             row.addWidget(button)
+        for text, tip, slot in (
+            ("Rule set…", "Edit the whole rule set as JSON: quality filter, experiment steps (Dixon stations)…",
+             self._edit_classifier_json),
+            ("Import…", "Take the projects and rule sets of another xnat_rules.json into these rules", self._import_file),
+        ):
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _=False, f=slot: f())
+            row.addWidget(button)
         root.addLayout(row)
 
         self._table = QTableWidget(0, len(COLUMNS))
@@ -140,6 +156,24 @@ class XnatRulesEditor(QWidget):
         from nvitk.gui.core.widgets import resizable  # drag the handle under it to resize
 
         root.addWidget(resizable(self._table, height=240, minimum=100, pref_key="xnat_rules.table"), 1)
+
+        urow = QHBoxLayout()
+        self._unmapped_title = hint_label("Series no rule maps yet")
+        urow.addWidget(self._unmapped_title, 1)
+        map_button = QPushButton("Map…")
+        map_button.setToolTip("Map the selected series descriptions to a sequence (adds a rule)")
+        map_button.clicked.connect(self._map_selected)
+        urow.addWidget(map_button)
+        root.addLayout(urow)
+        self._unmapped = QTableWidget(0, 3)
+        self._unmapped.setHorizontalHeaderLabels(["Project", "Series description", "Scans"])
+        self._unmapped.verticalHeader().setVisible(False)
+        self._unmapped.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self._unmapped.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self._unmapped.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self._unmapped.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self._unmapped.doubleClicked.connect(lambda _i: self._map_selected())
+        root.addWidget(resizable(self._unmapped, height=140, minimum=60, pref_key="xnat_rules.unmapped"))
 
         self._tester = QPlainTextEdit()
         self._tester.setPlaceholderText("Series descriptions to test, one per line (e.g.  4D flow AP)")
@@ -175,15 +209,12 @@ class XnatRulesEditor(QWidget):
 
     # document
     def reload(self) -> None:
-        """Read the rules in force again (the configured file, or the packaged default)."""
+        """Read the current dataset's rules again (or the packaged default when it has none yet)."""
         from nvitk.db.config import xnat_rules
 
         self._path = xnat_rules.config_path()
         try:
-            if self._path is not None:
-                self._doc = json.loads(self._path.read_text(encoding="utf-8"))
-            else:
-                self._doc = xnat_rules.default_document()
+            self._doc = xnat_rules.load_document()
         except Exception as exc:  # noqa: BLE001
             self._doc = xnat_rules.default_document()
             self._state.setText(f"Could not read {self._path}: {exc}; showing the packaged default.")
@@ -211,9 +242,137 @@ class XnatRulesEditor(QWidget):
 
     def _set_dirty(self, dirty: bool) -> None:
         self._dirty = dirty
-        where = str(self._path) if self._path is not None else "the packaged empty default (Save writes a copy to the configuration folder)"
-        self._state.setText(("● unsaved changes — " if dirty else "") + f"Rules from {where}")
-        self._save.setEnabled(dirty or self._path is None)
+        where = (str(self._path) if self._path is not None
+                 else "none yet: Save (or the first XNAT refresh) creates the dataset's xnat_rules.json")
+        self._state.setText(("● unsaved changes — " if dirty else "") + f"Rules: {where}")
+        self._save.setEnabled(dirty)
+        self._fill_unmapped()
+
+    # series no rule maps
+    def _fill_unmapped(self) -> None:
+        from nvitk.db.config.xnat_rules import _parse, series_seen
+
+        try:
+            rows = [r for r in series_seen(rules=_parse(self._doc)) if not r["sequence"]]
+        except Exception:  # noqa: BLE001 (half-edited rules, or no dataset)
+            rows = []
+        self._unmapped.setRowCount(len(rows))
+        for r, row in enumerate(rows):
+            for c, value in enumerate((row["project_id"], row["series_description"], str(row["count"]))):
+                self._unmapped.setItem(r, c, QTableWidgetItem(value))
+        total = sum(int(r["count"]) for r in rows)
+        self._unmapped_title.setText(
+            f"Series no rule maps yet: {len(rows)} ({total} scans) — select and Map…, then Save and refresh again"
+            if rows else "Series no rule maps yet: none (refresh a project from XNAT to list its series)")
+
+    def _map_selected(self) -> None:
+        from nvitk.db.config.xnat_rules import exact_pattern, sequence_key
+
+        picked = sorted({i.row() for i in self._unmapped.selectedIndexes()})
+        if not picked:
+            return
+        by_project: dict[str, list[str]] = {}
+        for r in picked:
+            by_project.setdefault(self._unmapped.item(r, 0).text(), []).append(self._unmapped.item(r, 1).text())
+        sequences = sorted({str((rule.get("result") or {}).get("sequence") or "")
+                            for spec in (self._doc.get("classifiers") or {}).values() for rule in spec.get("rules") or ()}
+                           | set((self._doc.get("asset_slots") or {}).keys()) - {""})
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Map series to a sequence")
+        form = QFormLayout(dialog)
+        names = [d for ds in by_project.values() for d in ds]
+        form.addRow(hint_label("\n".join(names[:12]) + (f"\n… and {len(names) - 12} more" if len(names) > 12 else "")))
+        sequence = QComboBox()
+        sequence.setEditable(True)
+        sequence.addItems(sequences)
+        sequence.setCurrentText("")
+        sequence.lineEdit().setPlaceholderText("e.g. T1, TOF, 4DFLOW_AP")
+        modality = QComboBox()
+        modality.setEditable(True)
+        modality.addItems(["mri", "t1", "t2", "flair", "tof", "4dflow", "swi", "qsm", "fmri", "dwi", "asl", "ct", "pt"])
+        name = QLineEdit()
+        name.setPlaceholderText("rule name (default: the sequence)")
+        form.addRow("Sequence", sequence)
+        form.addRow("Modality", modality)
+        form.addRow("Rule name", name)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        design.apply_theme(dialog)
+        if not dialog.exec():
+            return
+        seq = sequence_key(sequence.currentText())
+        if not seq:
+            QMessageBox.warning(self, "Not mapped", "Give the sequence a name.")
+            return
+        classifiers = self._doc.setdefault("classifiers", {})
+        default = str(self._doc.get("default_classifier") or "") or next(iter(classifiers), "default")
+        for project, descriptions in by_project.items():
+            target = str(((self._doc.get("projects") or {}).get(project) or {}).get("classifier") or default)
+            spec = classifiers.setdefault(target, {"quality": {"accept": ["usable"], "strip": False}, "rules": []})
+            spec.setdefault("rules", []).append({
+                "name": name.text().strip() or seq,
+                "match": {_FIELD: exact_pattern(descriptions)},
+                "result": {"modality": modality.currentText().strip().lower() or seq.lower(), "orientation": None,
+                           "sequence": seq},
+            })
+            self._classifier.setCurrentText(target)
+        self._fill()
+        self._set_dirty(True)
+
+    def _edit_classifier_json(self) -> None:
+        name = self._classifier.currentText()
+        classifiers = self._doc.setdefault("classifiers", {})
+        if not name:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Rule set: {name}")
+        lay = QVBoxLayout(dialog)
+        lay.addWidget(hint_label("The whole rule set: 'quality' (accepted qualities), 'rules', and 'experiment' "
+                                 "steps that need every scan of a session (e.g. Dixon stations)."))
+        text = QPlainTextEdit(json.dumps(classifiers.get(name) or {}, indent=2, ensure_ascii=False))
+        text.setMinimumSize(560, 420)
+        lay.addWidget(text)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        lay.addWidget(buttons)
+        design.apply_theme(dialog)
+        while dialog.exec():
+            try:
+                value = json.loads(text.toPlainText())
+                if not isinstance(value, dict):
+                    raise ValueError("a rule set is a JSON object")
+            except Exception as exc:  # noqa: BLE001
+                QMessageBox.warning(dialog, "Not valid", str(exc))
+                continue
+            classifiers[name] = value
+            self._fill()
+            self._set_dirty(True)
+            break
+
+    def _import_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "XNAT rules to import", "", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            other = json.loads(Path(path).read_text(encoding="utf-8"))
+            if not isinstance(other, dict):
+                raise ValueError("not a JSON object")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Not imported", f"{path}: {exc}")
+            return
+        merge_rules(self._doc, other)
+        current = self._classifier.currentText()
+        self._classifier.blockSignals(True)
+        self._classifier.clear()
+        self._classifier.addItems(sorted((self._doc.get("classifiers") or {}).keys()))
+        if current and self._classifier.findText(current) >= 0:
+            self._classifier.setCurrentText(current)
+        self._classifier.blockSignals(False)
+        self._fill()
+        self._set_dirty(True)
 
     # table
     def _fill(self) -> None:
@@ -363,24 +522,40 @@ class XnatRulesEditor(QWidget):
 
     # saving
     def save(self) -> Path | None:
-        """Validate and write the document; returns the path written."""
-        from nvitk.core import config_paths
+        """Validate and write the document as the dataset's ``xnat_rules.json``; returns the path."""
         from nvitk.db.config import xnat_rules
 
-        problems = xnat_rules.validate(self._doc)
-        if problems:
-            QMessageBox.warning(self, "Rules not saved", "Fix these first:\n\n" + "\n".join(problems[:15]))
+        try:
+            target = xnat_rules.save_document(self._doc)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Rules not saved", f"Fix these first:\n\n{exc}")
             return None
-        target = self._path
-        if target is None:
-            folder = config_paths.config_dir() or config_paths.default_config_dir()
-            folder.mkdir(parents=True, exist_ok=True)
-            target = folder / xnat_rules.CONFIG_NAME
-        target.write_text(json.dumps(self._doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         self._path = target
         self._set_dirty(False)
         self.saved.emit(str(target))
         return target
 
 
-__all__ = ["COLUMNS", "XnatRulesEditor", "regex_error"]
+def merge_rules(doc: dict[str, Any], other: dict[str, Any]) -> None:
+    """Take *other*'s projects, rule sets, visit labels, aliases, slots and pipeline resources into
+    *doc* (same names: *other*'s win), and its default rule set when *doc* has no rules yet."""
+    for key in ("projects", "classifiers", "visit_labels", "sequence_aliases", "asset_slots",
+                "asset_slot_labels", "pipeline_resources"):
+        if isinstance(other.get(key), dict):
+            doc.setdefault(key, {}).update(copy.deepcopy(other[key]))
+    if other.get("pipeline_filter_slots"):
+        slots = list(doc.get("pipeline_filter_slots") or [])
+        doc["pipeline_filter_slots"] = slots + [s for s in other["pipeline_filter_slots"] if s not in slots]
+    has_rules = any((spec or {}).get("rules") for name, spec in (doc.get("classifiers") or {}).items()
+                    if name not in (other.get("classifiers") or {}))
+    if other.get("default_classifier") and not has_rules:
+        doc["default_classifier"] = other["default_classifier"]
+    if other.get("default_visit_label") and not doc.get("default_visit_label"):
+        doc["default_visit_label"] = other["default_visit_label"]
+    # An empty rule set nothing uses any more is dropped.
+    used = {str((p or {}).get("classifier")) for p in (doc.get("projects") or {}).values()} | {str(doc.get("default_classifier"))}
+    for name in [n for n, spec in (doc.get("classifiers") or {}).items() if not (spec or {}).get("rules") and n not in used]:
+        del doc["classifiers"][name]
+
+
+__all__ = ["COLUMNS", "XnatRulesEditor", "merge_rules", "regex_error"]

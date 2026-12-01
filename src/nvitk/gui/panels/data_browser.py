@@ -29,7 +29,7 @@ from qtpy.QtWidgets import (
 
 from nvitk.core.logger import Logger
 from nvitk.db.repo import DataRepo, _default_dataset_root, get_repo_from_settings
-from nvitk.db.pipeline_assets import PIPELINE_FILTER_SLOTS
+from nvitk.db.pipeline_assets import pipeline_filter_slots
 from nvitk.db.xnat import (
     asset_slot_display_label,
     connect_xnat,
@@ -937,7 +937,7 @@ class DataBrowserPanel(QWidget):
             if not slots and self._xnat_subject_slots:
                 slots = sorted({s for ss in self._xnat_subject_slots.values() for s in ss})
             # Always expose eicab / qvtpy / 4dflows filter checkboxes.
-            for pipeline_slot in PIPELINE_FILTER_SLOTS:
+            for pipeline_slot in pipeline_filter_slots():
                 if pipeline_slot not in slots:
                     slots.append(pipeline_slot)
             self._rebuild_xnat_scan_filter_checkboxes(project_id, slots)
@@ -967,13 +967,14 @@ class DataBrowserPanel(QWidget):
             xnat_sequence_to_asset_slot(seq)
             for seq in default_sequences_for_project(project_id)
         }
-        preferred.update(PIPELINE_FILTER_SLOTS)
+        preferred.update(pipeline_filter_slots())
         ordered = [s for s in slots if s in preferred]
         ordered.extend(s for s in slots if s not in preferred)
 
         # Prefer pipeline resource checkboxes near the top after preferred scans.
-        pipeline_ordered = [s for s in PIPELINE_FILTER_SLOTS if s in ordered]
-        other_ordered = [s for s in ordered if s not in PIPELINE_FILTER_SLOTS]
+        filter_slots = pipeline_filter_slots()
+        pipeline_ordered = [s for s in filter_slots if s in ordered]
+        other_ordered = [s for s in ordered if s not in filter_slots]
         preferred_scans = [s for s in other_ordered if s in preferred]
         rest = [s for s in other_ordered if s not in preferred]
         ordered = preferred_scans + pipeline_ordered + rest
