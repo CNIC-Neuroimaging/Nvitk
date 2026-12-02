@@ -50,6 +50,7 @@ ANALYSIS_NONLINEAR = "nonlinear"
 ANALYSIS_SEM = "sem"
 ANALYSIS_MRF = "mrf"
 ANALYSIS_MEDIATION = "mediation"
+ANALYSIS_ASSOC_PANEL = "panel"
 ANALYSIS_BAYES = "bayes"
 
 ANALYSIS_ITEMS: tuple[tuple[str, str], ...] = (
@@ -64,6 +65,7 @@ ANALYSIS_ITEMS: tuple[tuple[str, str], ...] = (
     ("Path model / SEM — vascular network", ANALYSIS_SEM),
     ("MRF smooth over the vessel graph — R · mgcv", ANALYSIS_MRF),
     ("Mediation analysis", ANALYSIS_MEDIATION),
+    ("Association panel — many models + FDR", ANALYSIS_ASSOC_PANEL),
 )
 
 # Analyses driven by a formula, which therefore share the formulation panel and the plot.
@@ -161,6 +163,13 @@ ANALYSIS_HINTS: dict[str, str] = {
         "actually connects to. Undirected — for direction use the path model. Needs R with mgcv, "
         "which ships with almost every R install."
     ),
+    ANALYSIS_ASSOC_PANEL: (
+        "Crosses predictor domains with outcomes: every cell is outcome ~ predictor + covariates "
+        "(logistic for a 0/1 outcome), with marker-specific covariates added by rules, and the "
+        "false discovery rate controlled across the panel. One row per subject is the natural "
+        "frame (subject grain, or a joined table). Double-click a cell in the result tables to "
+        "open it as a single model."
+    ),
     ANALYSIS_MEDIATION: (
         "How much of X's effect on Y runs through M."
     ),
@@ -182,6 +191,7 @@ ROBUST_COV_ITEMS: tuple[tuple[str, str | None], ...] = (
     ("HC1 — HC0 with a small-sample correction", "HC1"),
     ("HC2 — leverage-adjusted", "HC2"),
     ("HC3 — leverage-adjusted, conservative", "HC3"),
+    ("cluster-robust — correlated rows within a column's levels", "cluster"),
 )
 
 # Model formulation defaults
@@ -225,6 +235,7 @@ __all__ = [
     "ANALYSIS_PANEL_KINDS",
     "ANALYSIS_R_KINDS",
     "ANALYSIS_MEDIATION",
+    "ANALYSIS_ASSOC_PANEL",
     "ANALYSIS_MIXEDLM",
     "LME4_FAMILY_ITEMS",
     "ANALYSIS_NONLINEAR",

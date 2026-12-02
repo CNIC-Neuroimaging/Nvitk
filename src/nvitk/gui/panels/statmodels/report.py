@@ -21,7 +21,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
-from qtpy.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt
+from qtpy.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, Signal
 from qtpy.QtGui import QColor, QKeySequence
 from qtpy.QtWidgets import (
     QAbstractItemView,
@@ -54,7 +54,7 @@ from .theme import (
 )
 
 # Columns whose cells get the significance shading, keyed by the frame they appear in.
-_PVALUE_COLUMNS = {"p_value", "pval"}
+_PVALUE_COLUMNS = {"p_value", "pval", "p", "q"}
 
 
 # Table model
@@ -141,7 +141,15 @@ def _as_float(value: Any) -> float:
 
 
 class ResultTableView(QWidget):
-    """A sortable results table with a Copy-as-TSV button and ``Ctrl+C`` on the selection."""
+    """A sortable results table with a Copy-as-TSV button and ``Ctrl+C`` on the selection.
+
+    Signals
+    -------
+    rowActivated(dict)
+        A row was double-clicked; carries that row of the source frame (sorting-independent).
+    """
+
+    rowActivated = Signal(object)
 
     def __init__(self, parent: QWidget | None = None, *, copy_button: bool = True) -> None:
         """Build the view over a numeric-sorting proxy."""
@@ -184,6 +192,16 @@ class ResultTableView(QWidget):
 
         shortcut = QShortcut(QKeySequence.Copy, self._table)
         shortcut.activated.connect(self.copy_selection)
+        self._table.doubleClicked.connect(self._on_double_clicked)
+
+    def _on_double_clicked(self, index: QModelIndex) -> None:
+        """Emit :attr:`rowActivated` with the source row under *index*."""
+        if not index.isValid():
+            return
+        row = self._proxy.mapToSource(index).row()
+        frame = self._model.frame()
+        if 0 <= row < len(frame):
+            self.rowActivated.emit(frame.iloc[row].to_dict())
 
     def set_frame(self, df: pd.DataFrame | None, *, headers: Mapping[str, str] | None = None) -> None:
         """Display *df*."""
@@ -302,11 +320,14 @@ class ModelReportPanel(QWidget):
         view.setLineWrapMode(QPlainTextEdit.NoWrap)
         self._tabs.addTab(view, title)
 
-    def _add_table_tab(self, title: str, frame: pd.DataFrame, *, headers: Mapping[str, str] | None = None) -> None:
-        """Append a sortable table tab."""
+    def _add_table_tab(
+        self, title: str, frame: pd.DataFrame, *, headers: Mapping[str, str] | None = None
+    ) -> "ResultTableView":
+        """Append a sortable table tab and return its view."""
         view = ResultTableView()
         view.set_frame(frame, headers=headers)
         self._tabs.addTab(view, title)
+        return view
 
     # MixedLM
     def set_mixedlm(self, info: dict[str, Any], *, raw_text: str, note: str = "") -> None:
@@ -487,6 +508,46 @@ class ModelReportPanel(QWidget):
         self._tabs.setCurrentIndex(0)
         self._tabs.setVisible(True)
         self._placeholder.setVisible(False)
+
+    # Association panel
+    #: Emitted with a result row when a panel cell is double-clicked (window opens it as a model).
+    panelCellActivated = Signal(object)
+
+    def set_panel(self, bundle: Mapping[str, Any], *, raw_text: str) -> None:
+        """Render an association-panel bundle: ``{"spec", "results", "note"}``."""
+        from nvitk.stats.association_panel import ENGINES, effect_text, panel_hits, panel_summary
+
+        spec = bundle["spec"]
+        results: pd.DataFrame = bundle["results"]
+        tested = int(results["p"].notna().sum())
+        fdr = int((results["q"] < spec.alpha).sum())
+        nominal = int((results["p"] < spec.alpha).sum())
+        self._set_chips([
+            ("Cells", f"{len(results):,}", None),
+            ("Tested", f"{tested:,}", None),
+            ("FDR hits", f"{fdr:,}", COLOR_ACCENT if fdr else None),
+            ("Nominal", f"{nominal:,}", None),
+            ("Engine", ENGINES.get(spec.engine, spec.engine).split(" — ")[0], None),
+        ])
+        self._set_banner(str(bundle.get("note") or ""))
+        self._tabs.clear()
+        self._add_table_tab("Summary", panel_summary(results, alpha=spec.alpha), headers={
+            "domain": "Domain", "cells": "Cells", "tests": "Tested", "fdr_hits": "FDR hits", "nominal": "p < α"})
+        cols = ["domain", "x", "y", "effect", "p", "q", "n", "engine", "covariates", "formula"]
+        hits = panel_hits(results, alpha=spec.alpha)
+        if not hits.empty:
+            view = self._add_table_tab(f"Hits ({hits['level'].iloc[0]})", hits[cols])
+            view.rowActivated.connect(self._on_panel_row)
+        every = results.assign(effect=[effect_text(r) for r in results.to_dict("records")])
+        view = self._add_table_tab("All cells", every[[*cols, "beta", "lo", "hi", "reason"]])
+        view.rowActivated.connect(self._on_panel_row)
+        self._add_text_tab("Raw", raw_text)
+        self._tabs.setCurrentIndex(1 if not hits.empty else 0)
+        self._tabs.setVisible(True)
+        self._placeholder.setVisible(False)
+
+    def _on_panel_row(self, row: Any) -> None:
+        self.panelCellActivated.emit(row)
 
     def set_message(self, message: str) -> None:
         """Show a single informational message in place of a result."""

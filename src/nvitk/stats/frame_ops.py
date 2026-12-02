@@ -741,6 +741,23 @@ def _center(series: pd.Series) -> pd.Series:
     return num - num.mean(skipna=True)
 
 
+#: Two-sided tail fraction clipped by the ``winsorize`` transform (0.5 % each side).
+WINSOR_TAIL = 0.005
+
+
+def _winsorize(series: pd.Series, tail: float = WINSOR_TAIL) -> pd.Series:
+    """Clip at the *tail* / 1 − *tail* quantiles; a column with ≤ 5 distinct values is left as is.
+
+    The guard keeps a score or a count with a handful of levels from having its top level pulled
+    in, which would change what the level means rather than tame an outlier.
+    """
+    num = _numeric(series)
+    if num.nunique(dropna=True) <= 5:
+        return num
+    lo, hi = num.quantile([tail, 1.0 - tail])
+    return num.clip(lo, hi)
+
+
 # Out-of-domain inputs are masked to NaN *before* the transform, so no entry can produce ±inf.
 TRANSFORMS: dict[str, Callable[[pd.Series], pd.Series]] = {
     "log": lambda s: np.log(_numeric(s).where(_numeric(s) > 0)),
@@ -750,6 +767,7 @@ TRANSFORMS: dict[str, Callable[[pd.Series], pd.Series]] = {
     "zscore": _zscore,
     "inverse": lambda s: 1.0 / _numeric(s).where(_numeric(s) != 0),
     "rank": lambda s: _numeric(s).rank(method="average"),
+    "winsorize": _winsorize,
 }
 
 TRANSFORM_LABELS: dict[str, str] = {
@@ -760,6 +778,7 @@ TRANSFORM_LABELS: dict[str, str] = {
     "zscore": "z-score",
     "inverse": "inverse (1/x)",
     "rank": "rank",
+    "winsorize": "winsorize (clip 0.5 / 99.5 %)",
 }
 
 # Names an expression may reference beyond the frame's own columns. Everything else (including
@@ -784,6 +803,7 @@ _SAFE_NAMESPACE: dict[str, Any] = {
     "e": np.e,
     "zscore": _zscore,
     "rank": lambda s: _numeric(pd.Series(s)).rank(method="average"),
+    "winsorize": lambda s, tail=WINSOR_TAIL: _winsorize(pd.Series(s), tail),
 }
 
 
@@ -1439,6 +1459,157 @@ def apply_column_renames(
     return df.rename(columns=mapping), errors
 
 
+# External tables
+@dataclass(frozen=True)
+class JoinSpec:
+    """
+    A table from outside the dataset joined onto the analysis frame by a key column.
+
+    For variables that exist only as a file for now (a reader's annotations, a batch-corrected
+    biomarker, an acquisition flag read from DICOM headers): the file is read on every rebuild,
+    so editing it and reloading is enough. The join is many-to-one: each frame row (a subject, or
+    a subject × territory) receives the one table row with the same key, and a key that repeats in
+    the table is an error rather than a silent row multiplication.
+
+    Parameters
+    ----------
+    path : str
+        ``.parquet``, ``.csv``/``.tsv`` or ``.xlsx`` file.
+    key : str
+        Column present in both; ``subject_uid`` unless told otherwise. A table whose key is its
+        index (a parquet written from a subject-indexed frame) works too.
+    columns : tuple of str
+        Columns to bring in; empty means all of them.
+    prefix : str
+        Prepended to every joined column, to keep two sources apart.
+    """
+
+    path: str
+    key: str = "subject_uid"
+    columns: tuple[str, ...] = ()
+    prefix: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"path": self.path, "key": self.key, "columns": list(self.columns), "prefix": self.prefix}
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "JoinSpec":
+        return cls(
+            path=str(data.get("path") or ""),
+            key=str(data.get("key") or "subject_uid"),
+            columns=tuple(str(c) for c in (data.get("columns") or ())),
+            prefix=str(data.get("prefix") or ""),
+        )
+
+    @property
+    def label(self) -> str:
+        from pathlib import Path
+
+        n = f"{len(self.columns)} columns" if self.columns else "all columns"
+        return f"{Path(self.path).name} on {self.key} ({n}{', prefix ' + self.prefix if self.prefix else ''})"
+
+
+def read_external_table(path: str, key: str | None = None) -> pd.DataFrame:
+    """Read *path* into a frame, moving a named index (or *key* held as the index) into a column."""
+    from pathlib import Path
+
+    p = Path(path).expanduser()
+    if not p.is_file():
+        raise FileNotFoundError(f"Table {p} does not exist.")
+    suffix = p.suffix.lower()
+    if suffix == ".parquet":
+        frame = pd.read_parquet(p)
+    elif suffix in {".csv", ".tsv", ".txt"}:
+        frame = pd.read_csv(p, sep=None, engine="python")
+    elif suffix in {".xlsx", ".xls"}:
+        frame = pd.read_excel(p)
+    else:
+        raise ValueError(f"Unsupported table type {suffix!r}: use parquet, csv/tsv or xlsx.")
+    index_names = [n for n in (frame.index.names or []) if n]
+    if index_names or (key and key not in frame.columns):
+        frame = frame.reset_index()
+        if key and key not in frame.columns and "index" in frame.columns:
+            frame = frame.rename(columns={"index": key})
+    frame.columns = [str(c) for c in frame.columns]
+    return frame
+
+
+def join_external_tables(
+    base: pd.DataFrame | None,
+    joins: Sequence[JoinSpec],
+    *,
+    cache: dict[Any, pd.DataFrame] | None = None,
+) -> tuple[pd.DataFrame | None, list[str]]:
+    """
+    Left-join every :class:`JoinSpec` onto *base*; returns ``(frame, notes)``.
+
+    With no *base* (nothing loaded from the dataset yet), the first table becomes the frame and
+    the rest join onto it. Keys are compared as text, so ``"123"`` from a CSV matches an
+    integer-typed id. A joined column whose name is already taken gets ``_ext`` appended, and the
+    rename is reported in *notes*. *cache* maps ``(path, mtime)`` to the read table, so a rebuild
+    does not re-read an unchanged file.
+    """
+    import os
+
+    from .mixedlm import _safe_col
+
+    notes: list[str] = []
+    frame = base
+    for spec in joins:
+        try:
+            mtime = os.path.getmtime(os.path.expanduser(spec.path))
+        except OSError:
+            notes.append(f"Joined table {spec.path} is missing — skipped.")
+            continue
+        cache_key = (spec.path, spec.key, mtime)
+        table = None if cache is None else cache.get(cache_key)
+        if table is None:
+            table = read_external_table(spec.path, spec.key)
+            if cache is not None:
+                cache[cache_key] = table
+        if spec.key not in table.columns:
+            notes.append(f"{spec.label}: key column {spec.key!r} not in the table — skipped.")
+            continue
+        wanted = [c for c in (spec.columns or table.columns) if c in table.columns and c != spec.key]
+        missing = [c for c in spec.columns if c not in table.columns]
+        if missing:
+            notes.append(f"{spec.label}: {len(missing)} column(s) no longer in the file: {', '.join(missing[:6])}.")
+        part = table[[spec.key, *wanted]].copy()
+        part[spec.key] = part[spec.key].astype(str)
+        dup = part[spec.key].duplicated()
+        if dup.any():
+            raise ValueError(
+                f"{spec.label}: key {spec.key!r} repeats in {int(dup.sum())} rows "
+                f"(e.g. {part.loc[dup, spec.key].iloc[0]!r}); a joined table needs one row per key."
+            )
+        renames: dict[str, str] = {}
+        taken = set() if frame is None else {str(c) for c in frame.columns}
+        for col in wanted:
+            new = _safe_col(f"{spec.prefix}{col}")
+            if new in taken or new in renames.values():
+                new = f"{new}_ext"
+                notes.append(f"{spec.label}: {col!r} already in the frame, joined as {new!r}.")
+            renames[col] = new
+        part = part.rename(columns=renames)
+        if frame is None:
+            frame = part.reset_index(drop=True)
+            notes.append(f"{spec.label}: {len(frame)} rows used as the analysis frame.")
+            continue
+        if spec.key not in frame.columns:
+            notes.append(f"{spec.label}: the frame has no {spec.key!r} column — skipped.")
+            continue
+        left_key = frame[spec.key].astype(str)
+        index = frame.index
+        matched = int(left_key.isin(set(part[spec.key])).sum())
+        merged = frame.assign(__join_key=left_key.values).merge(
+            part.rename(columns={spec.key: "__join_key"}), on="__join_key", how="left", validate="m:1"
+        )
+        frame = merged.drop(columns="__join_key")
+        frame.index = index  # a many-to-one left join keeps every row in order
+        notes.append(f"{spec.label}: {len(wanted)} column(s), {matched}/{len(left_key)} rows matched.")
+    return frame, notes
+
+
 __all__ = [
     "BINARIZE_OPS",
     "EQUALITY_RTOL",
@@ -1446,6 +1617,10 @@ __all__ = [
     "DEFAULT_IQR_K",
     "FILTER_OPS",
     "IDENTIFIER_RE",
+    "JoinSpec",
+    "WINSOR_TAIL",
+    "join_external_tables",
+    "read_external_table",
     "TRANSFORMS",
     "TRANSFORM_LABELS",
     "COLUMN_TYPES",
