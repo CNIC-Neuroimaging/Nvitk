@@ -141,16 +141,25 @@ underestimated daughter). Zero = perfect conservation.
 
 ### The rules
 
-Terms come from [`CONSERVATION_RULES`](src/nvitk/stats/vessel_network.py). Communicating-artery terms
-are **dropped** — LOC flows are unsigned, so a PComm term cannot be given a direction — which
-reduces each rule to the classical parent → daughters check.
+Terms come from [`CONSERVATION_RULES`](src/nvitk/stats/vessel_network.py). The PComm terms are
+**signed** and enter for subjects whose flows are signed: stage 6 since 2026-12-03 orients every
+plane (PComm positive = ICA → PCA), and the published rows say so (`source_table`
+`qvtpy_stage6_signed::…`; recovered `loc_measurements.csv` carry `loc_flow_convention`). Then a
+PComm leaves the carotid balance (`lica − laca − lmca − lpcomm`) and joins the P1 at the P1/P2
+junction (`lpca + lpcomm − lpca2`, P1 + PComm → P2); an unmeasured PComm counts as 0, and the
+denominator stays the arterial inlets. The basilar balance runs to the P1s (`basi − lpca − rpca`),
+upstream of the PComms: since the 2026-10-28 split `lpca` / `rpca` are the P1 segments. For
+subjects published earlier, as unsigned magnitudes, the PComm terms are **dropped** (the classical
+parent → daughters check) and the P1 + PComm → P2 junctions are skipped. A fetal PCA fed through
+its PComm therefore no longer reads as a carotid losing flow, and its P2 balance closes.
 
 | Rule | Balance evaluated | Anchors (rows that carry the residual) | Tolerance |
 |---|---|---|---|
-| `left_carotid_split` | `lica − laca − lmca` | `lica` | **0.20** arterial |
-| `right_carotid_split` | `rica − raca − rmca` | `rica` | **0.20** arterial |
+| `left_carotid_split` | `lica − laca − lmca` (− `lpcomm` when signed) | `lica` | **0.20** arterial |
+| `right_carotid_split` | `rica − raca − rmca` (− `rpcomm` when signed) | `rica` | **0.20** arterial |
 | `basilar_inflow` | `lva + rva − basi` | `basi`, `lva`, `rva` | **0.20** arterial |
-| `posterior_split` | `basi − lpca − rpca` | `basi`, `lpca`, `rpca` | **0.30** distal |
+| `posterior_split` | `basi − lpca − rpca` (P1s, upstream of the PComms) | `basi`, `lpca`, `rpca` | **0.30** distal |
+| `left_pca_junction` / `right_pca_junction` | `lpca + lpcomm − lpca2` / `rpca + rpcomm − rpca2` (signed subjects only) | `lpca2` / `rpca2` | **0.30** distal |
 | `venous_drainage` | `sss + strs − lts − rts` | `sss`, `strs`, `lts`, `rts` | **0.20** venous |
 
 A junction with any vessel missing is **skipped**, not failed. When a vessel participates in two

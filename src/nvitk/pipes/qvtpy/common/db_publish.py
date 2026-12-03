@@ -37,6 +37,9 @@ from nvitk.db.storage import utc_now_iso
 log = Logger()
 
 QVTPY_PIPELINE_ID = "4dflow_v1"
+#: ``source_table`` prefix of rows whose flows are signed (positive = the vessel's expected
+#: direction, :mod:`~nvitk.pipes.qvtpy.util.hemodynamics.flow_direction`).
+SIGNED_SOURCE_PREFIX = "qvtpy_stage6_signed"
 QVTPY_PIPELINE_NAME = "QVTPy"
 QVTPY_MODALITY = "4dflow"
 QVTPY_PIPELINE_ALIASES = ("qvtpy", "latest", "current", "last", "v1", "1")
@@ -113,8 +116,11 @@ def _measurement_row(
     unit: str,
     source_file: str,
     updated_at: str,
+    signed: bool = False,
 ) -> dict[str, Any]:
-    """Build one ``image_measurements`` row dict for a qvtpy measurement value."""
+    """Build one ``image_measurements`` row dict for a qvtpy measurement value. *signed* marks
+    flows measured with oriented plane normals (stage 6 since 2026-12-03; ``source_table``
+    ``qvtpy_stage6_signed::…``), which stage 9 needs before it can use the PComm terms."""
     return {
         "subject_uid": str(subject_uid),
         "session_id": pd.NA,
@@ -131,7 +137,7 @@ def _measurement_row(
         "pipeline_name": QVTPY_PIPELINE_NAME,
         "qc_status": pd.NA,
         "source_asset": pd.NA,
-        "source_table": f"qvtpy_stage6::{source_file}",
+        "source_table": f"{SIGNED_SOURCE_PREFIX if signed else 'qvtpy_stage6'}::{source_file}",
         "source_file": source_file,
         "source_sheet": pd.NA,
         "source_column": pd.NA,
@@ -191,6 +197,8 @@ def _rows_from_loc_measurements(
     df = pd.read_csv(loc_csv)
     if df.empty:
         return []
+    # Signed stage-6 output carries the flow convention it was oriented by.
+    signed = "loc_flow_convention" in df.columns
     df = _select_init_loc_rows(df)
     flow_cols = sorted(
         (c for c in df.columns if str(c).startswith("loc_flow_ml_s_t")),
@@ -215,8 +223,7 @@ def _rows_from_loc_measurements(
         area = _finite(row.get("loc_cross_section_area_mm2"))
         if area is not None:
             scalar_map["cross_section_area"] = (area, "mm2")
-        # Reported as a magnitude (stage 6 abs'd the series), so a flipped plane
-        # normal cannot turn a normal vessel into a negative mean velocity.
+        # Signed since 2026-12-03 (positive = expected direction); a magnitude before.
         mean_velocity = _finite(row.get("loc_mean_velocity_mm_s"))
         if mean_velocity is not None:
             scalar_map["velocity_mean"] = (mean_velocity, "mm/s")
@@ -233,6 +240,7 @@ def _rows_from_loc_measurements(
                     unit=unit,
                     source_file=src,
                     updated_at=updated_at,
+                    signed=signed,
                 )
             )
         for col in flow_cols:
@@ -250,6 +258,7 @@ def _rows_from_loc_measurements(
                     unit="mL/min",
                     source_file=src,
                     updated_at=updated_at,
+                    signed=signed,
                 )
             )
     return out

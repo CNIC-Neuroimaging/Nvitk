@@ -333,8 +333,10 @@ def _sample_vessel_stations(
         vel_ts = masked_plane_velocity_series(
             vx, vy, vz, cs, plane_interp_order=plane_interp_order
         )
-        # Magnitude flow: tangent polarity must not flip PI / mean flow sign.
-        flow_ts = np.abs(flow_pulsatile_ml_s(vel_ts, cs.area_mm2))
+        # Signed flow: the polyline runs proximal -> distal (root trunk from its inferior tip,
+        # branches from the end nearest the root), so its tangents point downstream and a
+        # positive Q is antegrade; a reversal keeps its sign.
+        flow_ts = flow_pulsatile_ml_s(vel_ts, cs.area_mm2)
         pi = pulsatility_index_qvt(flow_ts)
         if not np.isfinite(pi):
             continue
@@ -370,8 +372,11 @@ def build_all_label_waveforms(
     voxel_spacing: tuple[float, float, float],
     radius_vox: float,
     region_waveforms: dict[int, dict[str, Any]] | None = None,
+    affine: Any = None,
 ) -> dict[int, dict[str, Any]]:
-    """Midpoint flow waveforms for every labeled centerline (arterial + venous).
+    """Midpoint flow waveforms for every labeled centerline (arterial + venous), signed by the
+    stage-6 flow convention (:mod:`~nvitk.pipes.qvtpy.util.hemodynamics.flow_direction`;
+    *affine*: the image's voxel -> RAS, for its anatomical directions).
 
     Venous labels present in *volume_seg* are included even when *centerlines*
     only carries arterial tree polylines (PITC/PWV root groups).
@@ -396,6 +401,9 @@ def build_all_label_waveforms(
         for lid, pts in venous_cls.items():
             cls[int(lid)] = (as_backend_array(pts)).astype("float64")
 
+    from nvitk.pipes.qvtpy.util.hemodynamics.flow_direction import FlowDirection
+
+    direction = FlowDirection(volume_seg, voxel_spacing, affine)
     out: dict[int, dict[str, Any]] = dict(region_waveforms or {})
     for label_id in sorted(int(k) for k in cls.keys()):
         lid = int(label_id)
@@ -406,13 +414,14 @@ def build_all_label_waveforms(
             continue
         idx = pick_mid_loc_index(pts.shape[0], pts)
         tangents = (centerline_tangents(pts, k_half=2))
+        tangent = direction.orient(lid, pts[idx], tangents[idx]).tangent
         is_venous = lid in QVTPY_VENOUS_LABEL_IDS
         cs = None
         for use_resegment in ((False, True) if is_venous else (False,)):
             try:
                 cs = cross_section_at_loc(
                     pts[idx],
-                    tangents[idx],
+                    tangent,
                     mag=mag,
                     cd=cd,
                     vel_mag=vel_mag,
@@ -431,7 +440,7 @@ def build_all_label_waveforms(
         if cs is None or cs.area_mm2 <= 0.0 or not bool(np.any(cs.mask_2d)):
             continue
         vel_ts = masked_plane_velocity_series(vx, vy, vz, cs)
-        flow_ts = np.abs(flow_pulsatile_ml_s(vel_ts, cs.area_mm2))
+        flow_ts = flow_pulsatile_ml_s(vel_ts, cs.area_mm2)
         out[lid] = {
             "vessel_name": qvtpy_vessel_name(lid),
             "mean": flow_ts,
@@ -505,6 +514,7 @@ def compute_vessel_hemodynamics(
     cs_supersampling: bool = True,
     collect_plot_data: bool = False,
     prefer_polylines: dict[int, np.ndarray] | None = None,
+    affine: Any = None,
 ) -> VesselHemodynamicsResult:
     """Compute per-root PITC/PWV and per-branch damping from dense centerline sampling.
 
@@ -867,6 +877,7 @@ def compute_vessel_hemodynamics(
             voxel_spacing=voxel_spacing,
             radius_vox=radius_vox,
             region_waveforms=merged_region_wf,
+            affine=affine,
         )
 
     return result

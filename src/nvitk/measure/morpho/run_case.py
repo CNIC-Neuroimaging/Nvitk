@@ -55,6 +55,7 @@ from nvitk.measure.morpho.export_utils.vessel_tables import (
     fetal_pca_rows,
     hypoplasia_rows,
     locate_a1_hypoplasia,
+    p1_pcomm_inflow,
     subject_summary,
     vessel_summary,
 )
@@ -436,12 +437,17 @@ def run_case(
     config: Optional[MorphometricsConfig] = None,
     case_id: Optional[str] = None,
     verbose: bool = False,
+    intensity_path: Optional[str] = None,
 ) -> str:
     """Process one segmentation file in parallel.  Returns the Excel path. With *verbose* False
     (default) nothing is printed but the failures (on stderr).
 
     *case_id* labels every output row (default: the segmentation's file stem; give the subject
     id when several subjects share one file name, as stage 7's ``TOF_eICAB_CW.nii.gz`` do).
+
+    *intensity_path*: the TOF image on the segmentation's voxel grid (stage 7: eICAB's
+    ``TOF_resampled``), for the P1 / PComm inflow comparison of the fetal PCA rule; without it
+    (or on another grid) only an absent / hypoplastic P1 makes a fetal PCA.
 
     *config* (default: the ``eicab_cw`` profile) is installed for the run (here and in every
     spawned worker), and the previous values are restored afterwards. *species* /
@@ -460,7 +466,7 @@ def run_case(
                 seg_path, out_dir, mapping_json=mapping_json, mapping=mapping,
                 case_out_dir_override=case_out_dir_override, n_workers=n_workers, species=species,
                 axes_override=axes_override, length_scale=length_scale, config=config,
-                case_id=case_id, verbose=verbose,
+                case_id=case_id, verbose=verbose, intensity_path=intensity_path,
             )
         finally:
             set_world_transform(None, None)
@@ -480,6 +486,7 @@ def _run_case(
     config: MorphometricsConfig,
     case_id: Optional[str] = None,
     verbose: bool = False,
+    intensity_path: Optional[str] = None,
 ) -> str:
     _headless()
     n_workers = int(n_workers) if n_workers is not None else int(N_WORKERS)
@@ -601,14 +608,16 @@ def _run_case(
     locate_a1_hypoplasia(hypoplasia, multilabel, resolved_mapping, spacing)
     lesion_rows.extend(hypoplasia)
     vessels_df = add_hypoplasia_columns(vessels_df, hypoplasia)
-    # A P2 fed from the ICA through the PComm, its P1 absent or hypoplastic -> "fetal" lesions.
-    fetal = fetal_pca_rows(multilabel, resolved_mapping, vessels_df, hypoplasia, spacing)
+    # A P2 fed from the ICA through the PComm, its P1 absent, hypoplastic, or with clearly less TOF
+    # inflow signal than the PComm -> "fetal" lesions.
+    inflow = p1_pcomm_inflow(multilabel, resolved_mapping, _load_intensity(intensity_path, multilabel), spacing)
+    fetal = fetal_pca_rows(multilabel, resolved_mapping, vessels_df, hypoplasia, spacing, inflow=inflow)
     lesion_rows.extend(fetal)
     compact_tables = {
         "vessels": vessels_df,
         "segments": pd.DataFrame(segment_rows),
         "lesions": _lesions_with_world_position(pd.DataFrame(lesion_rows)),
-        "subject": subject_summary(vessels_df, fetal),
+        "subject": subject_summary(vessels_df, fetal, inflow=inflow),
     }
     out_xlsx = _write_excel(
         case_out_dir, path_summaries, tree_summaries, tree_region_summaries,
@@ -629,6 +638,27 @@ def _run_case(
         print(f"  Failed : {len(errors)}")
 
     return out_xlsx
+
+
+def _load_intensity(path: Optional[str], multilabel: np.ndarray) -> Optional[np.ndarray]:
+    """The intensity image at *path* as float32, or None without a path or when it is not on the
+    segmentation's voxel grid (a warning on stderr)."""
+    if not path:
+        return None
+    import nibabel as nib
+
+    try:
+        data = np.asarray(nib.load(str(path)).dataobj, dtype=np.float32)
+    except Exception as exc:  # noqa: BLE001
+        print(f"  WARNING: intensity image {path} not read ({exc}); fetal PCA without the inflow rule.",
+              file=sys.stderr)
+        return None
+    data = np.squeeze(data)
+    if data.shape != multilabel.shape:
+        print(f"  WARNING: intensity image {path} is {data.shape}, the segmentation {multilabel.shape}; "
+              "fetal PCA without the inflow rule.", file=sys.stderr)
+        return None
+    return data
 
 
 def _lesions_with_world_position(lesions: pd.DataFrame) -> pd.DataFrame:

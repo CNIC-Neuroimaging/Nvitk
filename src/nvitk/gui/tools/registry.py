@@ -1340,6 +1340,13 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
             ParamSpec("reference_layer", "Spatial reference layer (optional)", "layer", ""),
             ParamSpec("time_index", "Initial cardiac phase", "int", 0, min=0, max=64),
             ParamSpec("trace_mode", "Trace mode", "choice", "streamlines", choices=("streamlines", "pathlines")),
+            ParamSpec(
+                "trace_display",
+                "Display (particles use pathlines)",
+                "choice",
+                "lines",
+                choices=("lines", "particles", "both"),
+            ),
             ParamSpec("n_seeds", "Seed count", "int", 64, min=1, max=10000),
             ParamSpec(
                 "max_length",
@@ -1382,6 +1389,12 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
             ParamSpec("edge_width", "Path line width (vox)", "float", 0.25, min=0.05, max=10.0),
             ParamSpec("opacity", "Trace opacity", "float", 0.55, min=0.05, max=1.0),
             ParamSpec("sync_dims", "Update traces when dims slider moves", "bool", True),
+            ParamSpec("particle_size", "Particle size (world units, mm)", "float", 1.0, min=0.05, max=20.0),
+            ParamSpec("particle_trail", "Particle trail (dots)", "int", 4, min=0, max=30),
+            ParamSpec(
+                "particle_cycle_seconds", "Particle playback: one cycle in (s)", "float", 4.0, min=0.25, max=120.0
+            ),
+            ParamSpec("particle_autoplay", "Start particle playback", "bool", True),
         ),
         needs_reference_layer=True,
         needs_3d=True,
@@ -1392,7 +1405,10 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
             "frozen phase under the dims slider; pathlines are released at that phase and "
             "advected through the cardiac cycle (periodic) for 'max length' seconds. Seeds are "
             "random mask voxels (planar: the min/max slab along an axis). Every phase is traced "
-            "up front, so scrubbing and playback are instant."
+            "up front, so scrubbing and playback are instant. Display 'particles' replays the "
+            "pathlines of every release phase as moving spheres looping through the cycle (colour "
+            "as above, fading trail); 'both' adds them over the lines. Play / pause, speed, size and "
+            "trail stay adjustable in the 'Flow particles' panel."
         ),
     ),
     GuiToolSpec(

@@ -31,16 +31,47 @@ Source: [cross_section.py](src/nvitk/measure/cross_section.py).
 
 | Step | What happens | Key detail |
 |---|---|---|
-| **Plane** | A plane normal to the centerline tangent is cut through the volume at the station | Grid size ≈ `2·radius_vox·4 + 1` when supersampling (default `radius_vox = 10` vox) |
+| **Velocity field** | `v = 10·(−φ_RL, −φ_AP, φ_FH)` mm/s, minus its **background** (below) | `--background-correction` (default on) |
+| **Plane** | Built in **millimetres** (`physical_plane_frame`): the normal is the tangent scaled by the voxel spacing, the in-plane axes are orthonormal in mm, and the grid steps are the finest voxel spacing | ±`radius_vox` steps (default 10, i.e. ±7.8 mm at 0.78 mm); `2·radius_vox·4 + 1` samples per side when supersampling |
 | **In-plane mask** | Either the stage-4 label is re-sliced (`label_constrain=True`, default) or the CD/magnitude slice is re-thresholded (`measure_resegment`) | Only the connected component nearest the plane centre is kept |
-| **Area** `A` | `count(mask) × pixel_area`, with tilt-corrected pixel spacing | mm² — see `_cross_section_area_mm2` |
-| **Circularity** | `(R_in / R_out)²` from the in-plane distance transform | 0–1; 1 = perfect disk. Used as a quality term, not reported per LOC in the DB |
-| **Velocity** `v(t)` | Masked mean of `(vx,vy,vz)·t̂` on the plane, per cardiac frame | mm/s |
-| **Flow** `Q(t)` | `v(t) · A / 1000` | mL/s |
+| **Area** `A` | `count(mask) × p²`, `p = step · 2·radius_vox / (res − 1)` the plane's pixel side | mm² — see `_cross_section_area_mm2`; exact for any voxel anisotropy |
+| **Circularity** | `(R_in / R_out)²` from the in-plane distance transform | 0–1; 1 = perfect disk (square mm pixels). Used as a quality term, not reported per LOC in the DB |
+| **Velocity** `v(t)` | Masked mean of `(vx,vy,vz)·n̂` on the plane per cardiac frame, `n̂` the plane normal in mm | mm/s, **signed** |
+| **Flow** `Q(t)` | `v(t) · A / 1000` | mL/s, **signed** |
 
-> **Sign convention.** `v(t)` and `Q(t)` are taken as **magnitudes** (`abs`) before any index is
-> computed, so a flipped centerline tangent cannot invert a mean flow or a PI.
-> Consequence: communicating arteries carry no directional information in this pipeline.
+> **Plane geometry (2026-12-03).** Until then the plane was built in voxel indices with a QVT-style
+> "tilt-corrected" pixel spacing, and its area used `(2r+1)/res` for the pixel side instead of the
+> grid's real `2r/(res−1)`. With supersampling (stage 6's default, `res = 81`) that overstated every
+> area, and so every flow, by ≈ 7.6 %; on anisotropic voxels the voxel-index plane was also oblique
+> to the vessel (synthetic cylinder, 0.5×0.5×1.0 mm voxels: area +117 to +163 % off-axis, now
+> within ±1.5 %). On PESA data (0.78×0.78×0.80 mm) the new areas are a median 0.906× the old.
+
+> **Sign convention (2026-12-03).** Flow is **signed, positive = the vessel's expected
+> direction** ([flow_direction.py](src/nvitk/pipes/qvtpy/util/hemodynamics/flow_direction.py)):
+> ICA and vertebrals away from their inferior inlet and the basilar away from the vertebrals, both
+> measured along the vessel (not "superior": around the siphon the ICA runs horizontally or down,
+> and "superior" disagreed with the vessel's course at 7–30 % of ICA centerline points on 9 PESA
+> subjects; sign flips between neighbouring points 99 → 28 of 1740); A1, M1, PComm away from the
+> ICA and P1 away from the basilar; A2 / M2 / P2 away from their proximal segment; **PComm positive = ICA → PCA**; **AComm
+> positive = left → right**; sagittal and straight sinuses towards the confluence, transverse
+> sinuses away from it. "Away" is decided geodesically inside the label from its contact with the
+> upstream labels (Euclidean, then anatomical axis, as fallbacks). LOC tangents from stage 5 have
+> an arbitrary sign (67 of 139 LOCs on 9 PESA subjects needed flipping); dense-profile polylines
+> already run proximal → distal. Before, `abs(Q(t))` was taken frame by frame: it rectified
+> reversals (a diastolic reversal read as forward flow, lowering PI), biased slow vessels upwards
+> and gave the communicating arteries no direction.
+
+> **Velocity background (2026-12-03).** Eddy-current offsets are constant over the cycle: one
+> second-order polynomial per component (10 terms, coordinates in [−1, 1]) is fitted by least
+> squares on the temporal mean over **static tissue**: head (time-mean magnitude above its Otsu
+> threshold, which also drops the zero-filled air), outside the stage-4 vessels dilated by 2
+> voxels, temporal velocity spread below the head's median. It is subtracted from every frame
+> (`velocity_background_3vector`; stage 0 applies the same correction before deriving the CD,
+> and fits its per-frame CD floor on the same static tissue: 33 % of the tissue floor removed vs
+> 19 % before, 4 % inside vessels).
+> On 4 PESA subjects the removed background had an RMS of 2.6–9.3 mm/s per component; LOC mean
+> flows moved by a median 0.8 % (max 5.5 mL/min), PITC slopes more. `measure_meta.json` records
+> the static-voxel count and the background RMS / max per component.
 
 ---
 
@@ -52,17 +83,20 @@ Computed by [loc_measure.py](src/nvitk/pipes/qvtpy/util/loc/loc_measure.py), one
 | Column | Formula | Unit |
 |---|---|---|
 | `loc_cross_section_area_mm2` | in-plane mask area (§0) | mm² |
-| `loc_mean_velocity_mm_s` | `mean_t abs(v(t))` | mm/s |
-| `loc_mean_flow_ml_s` | `mean_t abs(Q(t))` | mL/s |
-| `loc_pi` | **PI** = `(max_t Q − min_t Q) / mean_t Q` | — |
+| `loc_mean_velocity_mm_s` | `mean_t v(t)` (signed) | mm/s |
+| `loc_mean_flow_ml_s` | `mean_t Q(t)` (signed; negative = retrograde by the convention) | mL/s |
+| `loc_pi` | **PI** (Gosling) = `(max_t Q − min_t Q) / abs(mean_t Q)` | — |
 | `loc_ri` | **RI** = `(max_t Q − min_t Q) / max_t abs(Q)` | — |
-| `loc_velocity_mm_s_t{0..nt-1}` | per-frame `abs(v(t))` | mm/s |
-| `loc_flow_ml_s_t{0..nt-1}` | per-frame `abs(Q(t))` | mL/s |
+| `loc_flow_sign` | sign of `loc_mean_flow_ml_s`: +1 expected direction, −1 reversed | — |
+| `loc_flow_convention` | the convention used, e.g. `axis:+S`, `away:1` (from label 1), `toward:32,33,34` | — |
+| `loc_flow_direction_basis` | how the tangent was oriented: `axis`, `geodesic`, `euclidean`, `fallback` | — |
+| `loc_velocity_mm_s_t{0..nt-1}` | per-frame `v(t)` (signed) | mm/s |
+| `loc_flow_ml_s_t{0..nt-1}` | per-frame `Q(t)` (signed) | mL/s |
 | `loc_role` | `init` / `fin` / `mid` — which station of the vessel this is | — |
 
 **PI vs RI.** Both use the same numerator (pulse amplitude). PI normalises by the *mean* of the
-cycle, RI by its *peak*. Because `Q(t)` is already non-negative here, `RI = (max−min)/max` is the
-classical Pourcelot index, and `PI ≥ RI` always.
+cycle, RI by its *peak*. For a waveform that stays forward, `RI = (max−min)/max` is the classical
+Pourcelot index and `PI ≥ RI`; a reversal (negative frames) makes `max − min` span it, so both rise.
 
 ### Where the LOCs sit
 
@@ -99,7 +133,7 @@ Each row is one station:
 | `pi` | PI of this station's `Q(t)` |
 | `quality` / `quality_metric` | station quality score, 0–4, and which metric produced it (§3) |
 | `area_mm2`, `circularity` | cross-section geometry |
-| `flow_mean_ml_s` | `mean_t Q(t)` |
+| `flow_mean_ml_s` | `mean_t Q(t)`, signed (the polyline runs proximal → distal, so positive = antegrade) |
 
 ### The three trees
 
@@ -110,8 +144,8 @@ Each row is one station:
 | `Basilar` | BA | LPCA, RPCA (+ LVA, RVA as proximal starts) |
 
 A hard allow-list (`PITC_GROUP_ALLOWED_IDS`) rejects any station whose label does not belong to its
-root, and **communicating arteries are always excluded** — their unsigned flow would corrupt the
-transmission fit.
+root, and **communicating arteries are always excluded**: their flow may go either way, so they
+are not part of a proximal → distal transmission fit.
 
 ### Distance bookkeeping
 
@@ -258,10 +292,10 @@ keyed by `(subject_uid, pipeline_id, variable_id, region_id, frame_index)`.
 
 | `variable_id` | Source column | Unit | Note |
 |---|---|---|---|
-| `flow_mean` | `loc_mean_flow_ml_s` | **mL/min** | ×60 on import — the AutoQC bands assume this |
+| `flow_mean` | `loc_mean_flow_ml_s` | **mL/min** | ×60 on import — the AutoQC bands assume this; signed since 2026-12-03 (the plausibility bands read its magnitude) |
 | `flow_tseries` | `loc_flow_ml_s_t{n}` | **mL/min** | one row per `frame_index` |
 | `cross_section_area` | `loc_cross_section_area_mm2` | mm2 | Stage 9's hypoplasia gate reads this |
-| `velocity_mean` | `loc_mean_velocity_mm_s` | mm/s | magnitude — `mean_t abs(v(t))`, not signed |
+| `velocity_mean` | `loc_mean_velocity_mm_s` | mm/s | signed since 2026-12-03 (positive = expected direction) |
 | `pi` | `loc_pi` | — | |
 | `ri` | `loc_ri` | — | |
 | `pitc_slope` | `pitc_slope` | 1/mm | region = `L_ICA` / `R_ICA` / `Basilar` |
@@ -288,6 +322,7 @@ Stage-6 CLI flags that change the numbers above:
 | `--pitc-measure-resegment` | off | Re-threshold the plane instead of re-slicing the label |
 | `--pitc-label-constrain` | on | Restrict the in-plane mask to the station's own label |
 | `--skip-pitc` | off | LOC measurements only |
+| `--background-correction` | on | Subtract the static-tissue velocity background (§0) before measuring |
 | `NVITK_PITC_BRANCH_WORKERS` | ≤4 | Per-branch sampling threads |
 
 Cross-section knobs (`cross_section_radius_vox`, `cross_section_res`, `plane_interp_order`,

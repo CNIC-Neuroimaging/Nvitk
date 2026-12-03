@@ -73,6 +73,8 @@ FLAG_TEXT: dict[str, tuple[str, float]] = {
     "p1_absent": ("P1 absent from the mask", None),
     "p1_too_small": ("P1 in the mask but too small for a centerline", None),
     "p1_hypoplastic": ("P1 hypoplastic (median diameter below the hypoplasia threshold)", None),
+    "p1_low_inflow": ("P1 present, but its TOF inflow signal is well below the PComm's "
+                      "(partial fetal PCA: the PComm is the dominant supply)", None),
     "via_p1": ("the PComm reaches the P2 through the P1 stump", None),
 }
 #: Lesion kinds that are variants of the circle, not calibre changes: no calibre profile.

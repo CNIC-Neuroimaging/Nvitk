@@ -44,8 +44,10 @@ from nvitk.measure.morphometrics_config import (
 )
 from nvitk.measure.morpho.topology_io import default_eicab_topology_path
 from nvitk.pipes.qvtpy import config as cfg
+from nvitk.pipes.qvtpy.util.eicab.eicab_masks import find_tof_resampled_volume
 from nvitk.pipes.qvtpy.util.eicab.morpho_paths import (
     STAGE7_SKIP_MARKER,
+    eicab_dir,
     resolve_stage7_seg_mask,
     stage7_dir,
 )
@@ -105,6 +107,10 @@ def run_subject(
     if lesion_detection_method:
         morpho_config = (morpho_config or morphometrics_config(profile)).with_params(
             LESION_DETECTION_METHOD=str(lesion_detection_method).lower())
+    # The TOF on the mask's voxel grid: the fetal PCA rule compares P1 and PComm inflow signal.
+    tof = find_tof_resampled_volume(eicab_dir(output_root, subject))
+    if tof is None:
+        log.warning(f"[{subject}] stage7: no TOF_resampled; fetal PCA without the inflow rule")
     run_morphometrics_case(
         mask_res.path,
         out_dir,
@@ -118,6 +124,7 @@ def run_subject(
         skip_if_excel_exists=skip_existing,
         case_id=subject,
         verbose=verbose,
+        intensity_path=tof,
     )
     log.info(f"[{subject}] stage7 morphometrics -> {excel_path}")
 

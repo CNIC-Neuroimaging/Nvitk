@@ -27,9 +27,10 @@ from ..imageio import imread, imsave
 setup(globals())
 
 from ._phase2volume_bg import (
-    fit_polynomial_background_3vector,
+    static_tissue_mask,
     subtract_mean_background_from_temporal,
-    subtract_polynomial_background_4d_scalar,
+    subtract_polynomial_background,
+    velocity_background_3vector,
 )
 
 log = Logger()
@@ -349,9 +350,12 @@ def compute_phase_derivatives(
 
     When ``background_phase_correction`` is True (default), fits spatial polynomials
     (order ``bg_poly_order``, default 2 per MATLAB ``loadNII`` ``fit_order``) on the
-    temporal-mean field using low-speed voxels (``bg_static_percentile``), subtracts
-    from each frame, then recomputes magnitudes and CD. MATLAB's cd_thresh/noise_thresh
-    mask is not replicated; see ``_phase2volume_bg``.
+    temporal-mean field over static tissue (head by Otsu on the mean magnitude, low temporal
+    velocity spread; :func:`~nvitk.io.conversors._phase2volume_bg.velocity_background_3vector`),
+    subtracts them from each frame, then recomputes magnitudes and CD. ``bg_static_percentile``
+    now only sets the per-frame CD background: its lowest-intensity share of the static tissue
+    (head, low temporal spread), never of the whole image, whose zero-filled air pinned both fits
+    to zero.
 
     Arrays follow :func:`~nvitk.core.array.as_backend_array` (NumPy or CuPy per
     :mod:`nvitk.core.backend`).
@@ -374,27 +378,15 @@ def compute_phase_derivatives(
     vy = -ap_phase * 10.0 # A (Posterior 2 Anterior) -> AP (Anterior 2 Posterior)
     vz =  fh_phase * 10.0 # S (Inferior 2 Superior) = FH (Feet 2 Head)
 
-    if background_phase_correction and vx.ndim == 4:
-        vx_m = np.mean(vx, axis=-1)
-        vy_m = np.mean(vy, axis=-1)
-        vz_m = np.mean(vz, axis=-1)
-        bg_x, bg_y, bg_z = fit_polynomial_background_3vector(
-            vx_m,
-            vy_m,
-            vz_m,
-            spatial_order=int(bg_poly_order),
-            static_percentile=float(bg_static_percentile),
-        )
-        vx, vy, vz = subtract_mean_background_from_temporal(vx, vy, vz, bg_x, bg_y, bg_z)
-    elif background_phase_correction and vx.ndim == 3:
-        bg_x, bg_y, bg_z = fit_polynomial_background_3vector(
-            vx,
-            vy,
-            vz,
-            spatial_order=int(bg_poly_order),
-            static_percentile=float(bg_static_percentile),
-        )
-        vx, vy, vz = vx - bg_x, vy - bg_y, vz - bg_z
+    # The same static-tissue background stage 6 subtracts before measuring flow
+    # (velocity_background_3vector), so segmentation and measurement share one correction.
+    if background_phase_correction and vx.ndim in (3, 4):
+        (bg_x, bg_y, bg_z), _bg_info = velocity_background_3vector(
+            vx, vy, vz, angio_mean, order=int(bg_poly_order))
+        if vx.ndim == 4:
+            vx, vy, vz = subtract_mean_background_from_temporal(vx, vy, vz, bg_x, bg_y, bg_z)
+        else:
+            vx, vy, vz = vx - bg_x, vy - bg_y, vz - bg_z
 
     if vx.ndim == 4:
         v_mag = np.sqrt(vx * vx + vy * vy + vz * vz)
@@ -413,10 +405,17 @@ def compute_phase_derivatives(
             else bool(background_phase_correction)
         )
         if apply_cd4_bpc:
-            cd = subtract_polynomial_background_4d_scalar(
+            # Per-frame CD floor, fitted on the lowest bg_static_percentile % of static tissue (not
+            # of the whole image: the zero-filled air would pin it to zero, a no-op).
+            static = static_tissue_mask(angio_mean, vx, vy, vz)
+            cd = subtract_polynomial_background(
                 cd,
-                spatial_order=int(bg_poly_order),
+                time_axis=3,
+                per_frame=True,
+                order=int(bg_poly_order),
                 static_percentile=float(bg_static_percentile),
+                mask=static if bool(np.any(static)) else None,
+                clip_negative=True,
             )
         v_mag_mean = np.mean(v_mag, axis=-1)
         cd_mean = _calc_angio(angio_mean, np.clip(v_mag_mean, 0, venc), venc)

@@ -537,7 +537,11 @@ def plot_flow_waveforms(
         if std.size == nt and np.any(std > 0):
             ax.fill_between(t, mean - std, mean + std, color="0.7", alpha=0.6)
         ax.plot(t, mean, color="black", lw=1.5)
-        ax.set_ylim(bottom=0)
+        # Flow is signed (positive = antegrade): keep 0 in view, but show a reversal below it.
+        if float(np.nanmin(mean)) >= 0.0:
+            ax.set_ylim(bottom=0)
+        else:
+            ax.axhline(0.0, color="0.5", lw=0.8, ls="--")
     for idx in range(n_panels, nrows * ncols):
         axes[idx // ncols][idx % ncols].axis("off")
     fig.tight_layout()

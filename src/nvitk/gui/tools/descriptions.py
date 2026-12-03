@@ -155,7 +155,9 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "tracer, mm and seconds). Active layer = vessel segmentation mask. Streamlines: the "
         "frozen flow of each cardiac phase. Pathlines: particles released at the selected phase "
         "and advected through the cardiac cycle. Color by speed, arc length, integration time, "
-        "or fixed; optional per-vertex gradient. Planar inlet seeding by default."
+        "or fixed; optional per-vertex gradient. Planar inlet seeding by default. Display "
+        "'particles' (or 'both') animates the particles themselves: the pathlines of every "
+        "release phase replayed as moving spheres with fading trails, looping over the cycle."
     ),
     "viz_vessel_cross_sections": (
         "Active layer = centerline mask; choose CD, AP/RL/FH phases, and optional segmentation. "

@@ -344,26 +344,89 @@ def _touches(a: np.ndarray, b: np.ndarray) -> bool:
     return bool((ndi.binary_dilation(a, structure=np.ones((3, 3, 3), dtype=bool)) & b).any())
 
 
+def label_core_intensity(
+    multilabel: np.ndarray,
+    label_id: int,
+    intensity: np.ndarray,
+    spacing: Sequence[float],
+) -> float:
+    """Median *intensity* on the skeleton of label *label_id*, leaving out the skeleton voxels
+    within ``FETAL_INFLOW_JUNCTION_MM`` of another label (bright junctions); all skeleton voxels
+    when fewer than 3 remain. NaN without the label or a skeleton. On TOF this core signal follows
+    the blood velocity (inflow enhancement) and is free of the partial volume at the wall."""
+    from scipy import ndimage as ndi
+    from skimage.morphology import skeletonize
+
+    mask = multilabel == int(label_id)
+    if not mask.any():
+        return float("nan")
+    box = ndi.find_objects(mask.astype(np.uint8))[0]
+    sp = np.asarray(list(spacing)[:3], dtype=float)
+    pad = int(np.ceil(float(_cfg.FETAL_INFLOW_JUNCTION_MM) / float(sp.min()))) + 1
+    box = tuple(slice(max(0, s.start - pad), min(n, s.stop + pad)) for s, n in zip(box, mask.shape))
+    m = mask[box]
+    skel = skeletonize(m).astype(bool)
+    if not skel.any():
+        return float("nan")
+    others = (multilabel[box] != 0) & ~m
+    if others.any():
+        dist = ndi.distance_transform_edt(~others, sampling=sp)
+        core = skel & (dist > float(_cfg.FETAL_INFLOW_JUNCTION_MM))
+        if int(core.sum()) >= 3:
+            skel = core
+    return float(np.median(np.asarray(intensity)[box][skel]))
+
+
+def p1_pcomm_inflow(
+    multilabel: np.ndarray,
+    mapping: Mapping[int, Any] | None,
+    intensity: np.ndarray | None,
+    spacing: Sequence[float],
+) -> dict[str, float]:
+    """Per side (``"L"`` / ``"R"``), the P1 / PComm ratio of their TOF core signals
+    (:func:`label_core_intensity`): below 1 the P1 carries the slower flow. Sides without both
+    vessels, or without *intensity*, are left out."""
+    if intensity is None or not mapping or multilabel is None:
+        return {}
+    labels = {str(getattr(info, "name", f"label_{lid}")): int(lid) for lid, info in mapping.items()}
+    out: dict[str, float] = {}
+    for side in ("L", "R"):
+        p1, pcomm = labels.get(f"{side}PCA_P1"), labels.get(f"{side}PCOMM")
+        if p1 is None or pcomm is None:
+            continue
+        i_p1 = label_core_intensity(multilabel, p1, intensity, spacing)
+        i_pc = label_core_intensity(multilabel, pcomm, intensity, spacing)
+        if np.isfinite(i_p1) and np.isfinite(i_pc) and i_pc > 0:
+            out[side] = float(i_p1 / i_pc)
+    return out
+
+
 def fetal_pca_rows(
     multilabel: np.ndarray,
     mapping: Mapping[int, Any] | None,
     vessels: pd.DataFrame,
     hypoplasia: Iterable[Mapping[str, Any]],
     spacing: Sequence[float],
+    inflow: Mapping[str, float] | None = None,
 ) -> list[dict[str, Any]]:
     """One ``kind = "fetal"`` lesion row per side with a fetal posterior cerebral artery: the P2 fed
-    from the ICA through the PComm while the P1 is absent or hypoplastic.
+    from the ICA through the PComm, the P1 absent, hypoplastic, or carrying clearly less flow than
+    the PComm.
 
     Conditions, per side:
-    - the P1 is absent, too small to measure (a ``hypoplasia`` row), or present with a median
-      diameter below ``HYPOPLASIA_DIAMETER_MM``;
+    - the P1 is absent; too small to measure (a ``hypoplasia`` row) or with a median diameter
+      below ``HYPOPLASIA_DIAMETER_MM``, unless its TOF signal shows it carrying flow (P1 / PComm
+      ratio measured and ≥ ``FETAL_P1_INFLOW_RATIO``); or present with a TOF core signal below
+      ``FETAL_P1_INFLOW_RATIO`` × the PComm's (*inflow*: side -> P1 / PComm ratio, from
+      :func:`p1_pcomm_inflow`; a partial fetal PCA);
     - the PComm and the P2 are in the mask;
     - in the label volume (*multilabel*), the PComm touches the ICA, and the P2 either directly or
       through the P1.
 
-    Flags: ``p1_absent`` / ``p1_too_small`` / ``p1_hypoplastic``, and ``via_p1`` when the PComm
-    reaches the P2 through the P1's voxels. Confidence 1.0. The row sits at the PComm's centroid
-    (``index × spacing`` mm, like the other lesions)."""
+    Flags: ``p1_absent`` / ``p1_too_small`` / ``p1_hypoplastic`` / ``p1_low_inflow``, and
+    ``via_p1`` when the PComm reaches the P2 through the P1's voxels. Confidence 1.0. The row sits
+    at the PComm's centroid (``index × spacing`` mm, like the other lesions) and carries the
+    ``p1_pcomm_inflow_ratio`` (NaN when not measured)."""
     if not mapping or multilabel is None:
         return []
     labels = {str(getattr(info, "name", f"label_{lid}")): int(lid) for lid, info in mapping.items()}
@@ -390,8 +453,17 @@ def fetal_pca_rows(
                 p1_state = "p1_too_small"
             elif np.isfinite(d) and d < thr:
                 p1_state = "p1_hypoplastic"
+            elif (inflow or {}).get(side, np.nan) < float(_cfg.FETAL_P1_INFLOW_RATIO):
+                p1_state = "p1_low_inflow"
             else:
                 continue
+        # A P1 in the mask but small (no centerline, or < 1 mm) is fetal only if its TOF signal does
+        # not show it carrying the PCA's flow: VMTK also fails on normal-sized P1s (on the PESA
+        # calibration the non-fetal "too small" P1s had a median of 176 voxels and a ratio of 1.6).
+        ratio = float((inflow or {}).get(side, np.nan))
+        if p1_state in ("p1_too_small", "p1_hypoplastic") and np.isfinite(ratio) \
+                and ratio >= float(_cfg.FETAL_P1_INFLOW_RATIO):
+            continue
         m_pc = multilabel == labels[pcomm]
         m_p2 = multilabel == labels[p2]
         if not m_pc.any() or not m_p2.any() or not _touches(m_pc, multilabel == labels[ica]):
@@ -411,6 +483,7 @@ def fetal_pca_rows(
             "diameter_percent": np.nan, "area_percent": np.nan,
             "confidence": 1.0, "confidence_class": "high", "confidence_flags": ";".join(flags),
             "x_mm": float(centre[0]), "y_mm": float(centre[1]), "z_mm": float(centre[2]),
+            "p1_pcomm_inflow_ratio": float((inflow or {}).get(side, np.nan)),
         })
     return rows
 
@@ -423,10 +496,12 @@ _COW_VARIANT_VESSELS = {
 }
 
 
-def subject_summary(vessels: pd.DataFrame, lesions: Iterable[Mapping[str, Any]] = ()) -> pd.DataFrame:
+def subject_summary(vessels: pd.DataFrame, lesions: Iterable[Mapping[str, Any]] = (),
+                    inflow: Mapping[str, float] | None = None) -> pd.DataFrame:
     """One row per subject: CoW variants (absent / hypoplastic / present, and a fetal PCA per side
-    from the ``fetal`` rows of *lesions*), completeness, left/right asymmetry indices (2|L-R|/(L+R))
-    of paired vessels, totals and lesion counts."""
+    from the ``fetal`` rows of *lesions*), the P1 / PComm TOF inflow ratio per side (*inflow*,
+    NaN when not measured), completeness, left/right asymmetry indices (2|L-R|/(L+R)) of paired
+    vessels, totals and lesion counts."""
     if vessels.empty:
         return pd.DataFrame()
     fetal_sides = {str(r.get("side", "")) for r in lesions if str(r.get("kind", "")) == "fetal"}
@@ -448,6 +523,8 @@ def subject_summary(vessels: pd.DataFrame, lesions: Iterable[Mapping[str, Any]] 
         row[f"{variant}_diameter_median_mm"] = float(r.get("diameter_median_mm", np.nan)) if r is not None else np.nan
     row["left_fetal_pca"] = "L" in fetal_sides
     row["right_fetal_pca"] = "R" in fetal_sides
+    row["left_p1_pcomm_inflow_ratio"] = float((inflow or {}).get("L", np.nan))
+    row["right_p1_pcomm_inflow_ratio"] = float((inflow or {}).get("R", np.nan))
     row["cow_variant_segments_present"] = int(complete)
     row["cow_complete"] = bool(complete == len(_COW_VARIANT_VESSELS))
     present = vessels[vessels.get("present", True) == True]  # noqa: E712
@@ -473,4 +550,5 @@ def subject_summary(vessels: pd.DataFrame, lesions: Iterable[Mapping[str, Any]] 
 
 
 __all__ = ["add_hypoplasia_columns", "component_tables", "fetal_pca_rows", "hypoplasia_rows",
-           "locate_a1_hypoplasia", "subject_summary", "vessel_summary"]
+           "label_core_intensity", "locate_a1_hypoplasia", "p1_pcomm_inflow", "subject_summary",
+           "vessel_summary"]

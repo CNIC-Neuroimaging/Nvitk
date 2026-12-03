@@ -294,6 +294,19 @@ _EICAB_CW: dict[str, Any] = {
     # Circle-of-Willis variants (subject table)
     # A present A1 / PComm / P1 / AComm thinner than this (median diameter) is "hypoplastic".
     "HYPOPLASIA_DIAMETER_MM": 1.0,
+    # Partial fetal PCA: a P1 present and not hypoplastic still makes the PCA fetal when it
+    # carries clearly less flow than its PComm. TOF inflow enhancement grows with blood velocity,
+    # so a P1 whose core signal (median TOF on its skeleton, away from the junctions) is below this
+    # fraction of the PComm's marks the PComm as the dominant supply. Needs the TOF image (stage 7
+    # passes eICAB's TOF_resampled). A P1 too small for a centerline or < 1 mm counts as fetal
+    # only when this ratio is unmeasurable or below the threshold. Calibrated 2026-12-03 against a
+    # neuroradiologist's PCA reading of 630 PESA subjects (1260 sides, 169 fetal; WB_pp masks):
+    # AUC 0.981; both halves of a two-fold subject split chose 1.05-1.1 (evaluation kappa
+    # 0.82-0.84); on all subjects at 1.1 kappa 0.84, sensitivity 0.84, specificity 0.98.
+    "FETAL_P1_INFLOW_RATIO": 1.1,
+    # Skeleton voxels closer than this to another label are left out of that core signal (the
+    # bright junctions with the ICA / basilar / P2).
+    "FETAL_INFLOW_JUNCTION_MM": 1.0,
     # Main vessels whose absence from the mask is a "hypoplasia" lesion (lesions table). On TOF an
     # absent vessel has no flow signal: aplasia, severe hypoplasia or occlusion. The confidence is
     # high when a topological neighbour (flow_from / flow_to) is present, low when none is: a

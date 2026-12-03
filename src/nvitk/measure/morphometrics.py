@@ -165,7 +165,8 @@ def _git_revision() -> str:
 
 
 def _write_provenance(case_dir: Path, *, seg_path: Path, pipeline_seg: Path, cfg: MorphometricsConfig,
-                      topology_json: str | None, species: str, input_already_smoothed: bool) -> None:
+                      topology_json: str | None, species: str, input_already_smoothed: bool,
+                      intensity_path: str | Path | None = None) -> None:
     """Record what produced a case's outputs: profile, parameters, backend, inputs, versions."""
     params = {k: (list(v) if isinstance(v, tuple) else v) for k, v in cfg.params.items()}
     payload = {
@@ -173,6 +174,7 @@ def _write_provenance(case_dir: Path, *, seg_path: Path, pipeline_seg: Path, cfg
         "centerline_backend": cfg.centerline_backend,
         "input_mask": str(seg_path),
         "pipeline_input": str(pipeline_seg),
+        "intensity_image": str(intensity_path) if intensity_path else None,
         "input_already_smoothed": bool(input_already_smoothed),
         "taubin": {"applied": not bool(input_already_smoothed), "iters": cfg.taubin_iters, "lambda": cfg.taubin_lambda, "mu": cfg.taubin_mu,
                    "keep_largest_component": cfg.keep_largest_component_taubin},
@@ -211,10 +213,13 @@ def _run_morphometrics_case(
     length_scale: float | None = None,
     case_id: str | None = None,
     verbose: bool = False,
+    intensity_path: str | Path | None = None,
 ) -> Path:
     """Run full TOF morphometrics for one multilabel segmentation NIfTI.
 
     *case_id* labels the output rows (default: the smoothed segmentation's file stem).
+    *intensity_path*: the TOF image on the segmentation's voxel grid, for the fetal PCA inflow
+    rule (:func:`nvitk.measure.morpho.export_utils.vessel_tables.p1_pcomm_inflow`).
 
     Configuration: *config*, else the named *profile* (default ``eicab_cw``);
     *centerline_backend* (``vmtk`` / ``native`` / ``raycast``) overrides the profile's backend.
@@ -294,10 +299,12 @@ def _run_morphometrics_case(
             config=cfg,
             case_id=case_id,
             verbose=verbose,
+            intensity_path=str(intensity_path) if intensity_path else None,
         )
         _write_provenance(
             case_dir, seg_path=seg_p, pipeline_seg=pipeline_seg, cfg=cfg, topology_json=topo_json,
             species=resolved_species, input_already_smoothed=input_already_smoothed,
+            intensity_path=intensity_path,
         )
 
     if cfg.run_tortuosity:
