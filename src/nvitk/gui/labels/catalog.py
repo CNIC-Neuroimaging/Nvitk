@@ -37,8 +37,8 @@ def _invert(name_to_id: Mapping[str, int]) -> dict[int, str]:
 
 def _build_pipeline_schemas() -> dict[str, LabelSchema]:
     """Build the registry of :class:`LabelSchema` entries for every known pipeline label vocabulary
-    (eICAB, QVTpy, PESA-FAT, Dixon)."""
-    from nvitk.pipes.pesa_fat.ct_pet_v5.labels import (
+    (eICAB, QVTpy, PESA-HEALTH, Dixon)."""
+    from nvitk.pipes.pesa_health.ct_pet_v5.labels import (
         BODY_LABELS,
         FAT_BATCH_LABELS,
         FAT_LABELS,
@@ -46,7 +46,7 @@ def _build_pipeline_schemas() -> dict[str, LabelSchema]:
         MUSCLES_LABELS,
         ORGANS_LABELS,
     )
-    from nvitk.pipes.pesa_fat.dixon_v5.labels import HEAD_LABELS, LEGS_LABELS, THORAX_LABELS
+    from nvitk.pipes.pesa_health.dixon_v5.labels import HEAD_LABELS, LEGS_LABELS, THORAX_LABELS
     from nvitk.pipes.qvtpy.labels import EICAB_ID_TO_NAME, QVTPY_CENTERLINE_AND_SEG_LABEL_BY_ID
     from nvitk.pipes.topbrain.labels import label_map as topbrain_label_map
 
@@ -72,66 +72,66 @@ def _build_pipeline_schemas() -> dict[str, LabelSchema]:
             dict(QVTPY_CENTERLINE_AND_SEG_LABEL_BY_ID),
             "seg_4dflow.nii, centerlines_mask.nii, LOCs.",
         ),
-        "pesa-fat-mo": LabelSchema(
-            "pesa-fat-mo",
-            "PESA-FAT — MO (vertebrae L3/L4)",
-            "Pipelines / PESA-FAT",
+        "pesa-health-mo": LabelSchema(
+            "pesa-health-mo",
+            "PESA-HEALTH — MO (vertebrae L3/L4)",
+            "Pipelines / PESA-HEALTH",
             _invert(MO_LABELS),
             "MO.nii from ct-pet-v5 postprocess.",
         ),
-        "pesa-fat-fat": LabelSchema(
-            "pesa-fat-fat",
-            "PESA-FAT — FAT",
-            "Pipelines / PESA-FAT",
+        "pesa-health-fat": LabelSchema(
+            "pesa-health-fat",
+            "PESA-HEALTH — FAT",
+            "Pipelines / PESA-HEALTH",
             _invert(FAT_LABELS),
             "FAT.nii (visceral / subcutaneous).",
         ),
-        "pesa-fat-fat-batch": LabelSchema(
-            "pesa-fat-fat-batch",
-            "PESA-FAT — FAT batch",
-            "Pipelines / PESA-FAT",
+        "pesa-health-fat-batch": LabelSchema(
+            "pesa-health-fat-batch",
+            "PESA-HEALTH — FAT batch",
+            "Pipelines / PESA-HEALTH",
             _invert(FAT_BATCH_LABELS),
             "FAT_BATCH.nii (vertebra-limited).",
         ),
-        "pesa-fat-body": LabelSchema(
-            "pesa-fat-body",
-            "PESA-FAT — BODY",
-            "Pipelines / PESA-FAT",
+        "pesa-health-body": LabelSchema(
+            "pesa-health-body",
+            "PESA-HEALTH — BODY",
+            "Pipelines / PESA-HEALTH",
             _invert(BODY_LABELS),
             "BODY.nii merged trunk + extremities.",
         ),
-        "pesa-fat-organs": LabelSchema(
-            "pesa-fat-organs",
-            "PESA-FAT — organs",
-            "Pipelines / PESA-FAT",
+        "pesa-health-organs": LabelSchema(
+            "pesa-health-organs",
+            "PESA-HEALTH — organs",
+            "Pipelines / PESA-HEALTH",
             _invert(ORGANS_LABELS),
             "ORGANS.nii (liver, spleen, pancreas).",
         ),
-        "pesa-fat-muscles": LabelSchema(
-            "pesa-fat-muscles",
-            "PESA-FAT — muscles",
-            "Pipelines / PESA-FAT",
+        "pesa-health-muscles": LabelSchema(
+            "pesa-health-muscles",
+            "PESA-HEALTH — muscles",
+            "Pipelines / PESA-HEALTH",
             _invert(MUSCLES_LABELS),
             "MUSCLES.nii (quads, paravertebral, deltoid, trapezius).",
         ),
         "dixon-head": LabelSchema(
             "dixon-head",
             "Dixon — HEAD",
-            "Pipelines / PESA-FAT Dixon",
+            "Pipelines / PESA-HEALTH Dixon",
             _invert(HEAD_LABELS),
             "HEAD.nii from dixon-v5.",
         ),
         "dixon-thorax": LabelSchema(
             "dixon-thorax",
             "Dixon — THORAX",
-            "Pipelines / PESA-FAT Dixon",
+            "Pipelines / PESA-HEALTH Dixon",
             _invert(THORAX_LABELS),
             "THORAX.nii from dixon-v5.",
         ),
         "dixon-legs": LabelSchema(
             "dixon-legs",
             "Dixon — LEGS",
-            "Pipelines / PESA-FAT Dixon",
+            "Pipelines / PESA-HEALTH Dixon",
             _invert(LEGS_LABELS),
             "LEGS.nii from dixon-v5.",
         ),
@@ -257,6 +257,16 @@ def all_schemas() -> dict[str, LabelSchema]:
     return _SCHEMAS
 
 
+def register_schema(schema: LabelSchema) -> LabelSchema:
+    """Add (or replace) *schema* in the catalog, e.g. an imported atlas's label table.
+
+    Registered schemas are offered in every label picker and found by
+    :func:`guess_schema_from_layer` like the built-in ones.
+    """
+    all_schemas()[schema.key] = schema
+    return schema
+
+
 def schema_keys() -> list[str]:
     """Sorted schema keys (generic first, then pipelines, then TotalSegmentator)."""
     schemas = all_schemas()
@@ -266,8 +276,8 @@ def schema_keys() -> list[str]:
         s = schemas[k]
         order = {"General": 0, "Segmentation / vessels": 1, "Pipelines / QVTpy": 2,
                  "Pipelines / TopBrain": 3,
-                 "Pipelines / PESA-FAT": 4, "Pipelines / PESA-FAT Dixon": 5,
-                 "TotalSegmentator": 6, "FastSurfer": 7}
+                 "Pipelines / PESA-HEALTH": 4, "Pipelines / PESA-HEALTH Dixon": 5,
+                 "TotalSegmentator": 6, "FastSurfer": 7, "Atlases": 8}
         return (order.get(s.group, 99), s.title)
 
     return sorted(schemas.keys(), key=_sort_key)
@@ -313,13 +323,13 @@ _GUESS_RULES: tuple[tuple[str, str], ...] = (
     ("seg_4dflow", "qvtpy-4dflow"),
     ("centerlines_mask", "qvtpy-4dflow"),
     ("centerline", "qvtpy-4dflow"),
-    ("fat_batch", "pesa-fat-fat-batch"),
-    ("fat.nii", "pesa-fat-fat"),
-    ("fat_", "pesa-fat-fat"),
-    ("mo.nii", "pesa-fat-mo"),
-    ("organs", "pesa-fat-organs"),
-    ("muscles", "pesa-fat-muscles"),
-    ("body.nii", "pesa-fat-body"),
+    ("fat_batch", "pesa-health-fat-batch"),
+    ("fat.nii", "pesa-health-fat"),
+    ("fat_", "pesa-health-fat"),
+    ("mo.nii", "pesa-health-mo"),
+    ("organs", "pesa-health-organs"),
+    ("muscles", "pesa-health-muscles"),
+    ("body.nii", "pesa-health-body"),
     ("head.nii", "dixon-head"),
     ("thorax", "dixon-thorax"),
     ("legs.nii", "dixon-legs"),
@@ -404,7 +414,62 @@ def guess_schema_from_layer(layer: Any | None) -> str | None:
             return key
     # Only reached when nothing in the path named a label set; TopBrain masks routinely land
     # here, so fall back to inspecting the data itself.
-    return _guess_topbrain_schema(layer, blob)
+    guess = _guess_topbrain_schema(layer, blob)
+    if guess is not None:
+        return guess
+    # Nothing named it: rank every vocabulary by how well it covers the ids actually present,
+    # and take a clear winner only (a weak match is worse than "generic").
+    ranked = rank_schemas(layer, top=2)
+    if ranked and ranked[0][1] >= 0.9 and (len(ranked) == 1 or ranked[0][1] - ranked[1][1] >= 0.15):
+        return ranked[0][0]
+    return None
+
+
+def _name_tokens(text: str) -> set[str]:
+    import re
+
+    return {t for t in re.split(r"[^a-z0-9]+", str(text).lower()) if len(t) > 2}
+
+
+def rank_schemas(layer: Any | None, *, top: int = 3) -> list[tuple[str, float]]:
+    """Vocabularies ranked for *layer*, best first, as ``(key, score)`` with a score in 0..~2.
+
+    The score adds how much of the layer's id set the vocabulary names (the main term), a
+    penalty for ids it lacks beyond its range, and a bonus when the layer's name, source or
+    series description shares words with the vocabulary's title or key (``"aseg"``, ``"dkt"``,
+    ``"totalseg"``, an atlas name...). Name rules that recognise a pipeline output outright
+    (:func:`guess_schema_from_layer`) still win before this is consulted.
+    """
+    if layer is None:
+        return []
+    try:
+        from nvitk.gui.labels.visibility import layer_label_ids
+
+        ids = {int(i) for i in layer_label_ids(layer) if int(i) != 0}
+    except Exception:  # noqa: BLE001
+        ids = set()
+    from nvitk.gui.core.spatial import nvitk_metadata_from_layer
+
+    meta = nvitk_metadata_from_layer(layer)
+    tokens = _name_tokens(" ".join(str(x) for x in (meta.get("source"), getattr(layer, "name", ""), meta.get("series_description")) if x))
+    scored: list[tuple[str, float]] = []
+    for key, schema in all_schemas().items():
+        if key == "generic" or not schema.id_to_name:
+            continue
+        named = set(int(i) for i in schema.id_to_name)
+        score = 0.0
+        if ids:
+            covered = len(ids & named) / len(ids)
+            beyond = len({i for i in ids if i > max(named)}) / len(ids)
+            score += covered - beyond
+            # A huge vocabulary trivially covers a few ids; prefer the one that fits the count.
+            score -= 0.1 * min(abs(len(named) - len(ids)) / max(len(named), 1), 1.0)
+        overlap = tokens & (_name_tokens(schema.title) | _name_tokens(key))
+        if overlap:
+            score += 0.5
+        scored.append((key, round(score, 3)))
+    scored.sort(key=lambda kv: kv[1], reverse=True)
+    return [kv for kv in scored[: max(int(top), 1)] if kv[1] > 0]
 
 
 #: Attribute holding the vocabulary chosen (or guessed) for a layer's ids. On the
@@ -520,6 +585,8 @@ __all__ = [
     "label_display",
     "label_name",
     "layer_schema_key",
+    "rank_schemas",
+    "register_schema",
     "remember_layer_schema",
     "schema_for_totalsegmentator_task",
     "schema_keys",

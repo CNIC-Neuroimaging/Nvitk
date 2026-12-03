@@ -58,11 +58,16 @@ class FlowTraceParams:
 
 @dataclass
 class FlowTrace:
-    """One traced particle path: voxel coordinates with per-point time (s) and speed (mm/s)."""
+    """One traced particle path: voxel coordinates with per-point time (s) and speed (mm/s).
+
+    ``time`` starts at 0 on the first kept point; ``release_offset`` is how long after its release
+    the particle reached that point (non-zero when the start of a pathline was clipped off).
+    """
 
     points: np.ndarray
     time: np.ndarray
     speed: np.ndarray
+    release_offset: float = 0.0
 
     @property
     def n_points(self) -> int:
@@ -287,7 +292,8 @@ def trace_flow(
         if run is None:
             continue
         p, t = p[run], t[run]
-        traces.append(FlowTrace(points=p / spacing, time=t - t[0], speed=_speed(p, t)))
+        offset = float(t[0] - seed_time) if pathlines else 0.0
+        traces.append(FlowTrace(points=p / spacing, time=t - t[0], speed=_speed(p, t), release_offset=offset))
     if params.resample_paths:
         traces = [resample_trace(tr, spacing_vox=float(params.resample_spacing_vox), spacing=spacing) for tr in traces]
     return traces
@@ -319,7 +325,8 @@ def resample_trace(trace: FlowTrace, *, spacing_vox: float, spacing: Sequence[fl
         return trace
     ss = np.arange(0.0, s[-1] + 0.5 * step, step)
     new = np.column_stack([np.interp(ss, s, pts[:, k]) for k in range(3)])
-    return FlowTrace(points=new, time=np.interp(ss, s, trace.time), speed=np.interp(ss, s, trace.speed))
+    return FlowTrace(points=new, time=np.interp(ss, s, trace.time), speed=np.interp(ss, s, trace.speed),
+                     release_offset=trace.release_offset)
 
 
 def vertex_scalars(traces: Sequence[FlowTrace], metric: ColorMetric, *, spacing: Sequence[float] = (1, 1, 1)) -> list[np.ndarray]:

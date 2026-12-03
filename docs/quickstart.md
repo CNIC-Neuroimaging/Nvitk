@@ -60,7 +60,7 @@ Run `pyhelp` for an interactive, searchable tree of every registered command (`p
 ## Opening the GUI instead
 
 ```bash
-nvitk-gui
+nvitk
 ```
 
 Opens a Napari workbench with the same tool catalog as a form-driven dock, plus mesh
@@ -71,4 +71,4 @@ reconstruction, a dedicated statistics workbench, and pipeline export — see
 
 - {doc}`api/index` — the full library reference, organized by topic.
 - {doc}`gui/index` and {doc}`stats-gui/index` — the two GUI workbenches.
-- {doc}`pipelines/index` — end-to-end batch pipelines (PESA-Fat, QVTPy).
+- {doc}`pipelines/index` — end-to-end batch pipelines (PESA-Health, QVTPy).

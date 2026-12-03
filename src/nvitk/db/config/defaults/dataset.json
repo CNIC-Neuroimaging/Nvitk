@@ -1,0 +1,99 @@
+{
+  "$schema": "nvitk-dataset-config/1",
+  "name": "default",
+  "description": "Packaged starting point of a dataset's dataset.json: generic identifier column names, nothing imported yet.",
+  "id_columns": {
+    "subject": [
+      "subject_uid",
+      "subject_id",
+      "participant_id",
+      "patient_id",
+      "subject"
+    ],
+    "visit": [
+      "visit_id",
+      "visit",
+      "visit_label",
+      "timepoint"
+    ],
+    "session": [
+      "session_uid",
+      "session_id",
+      "experiment_label",
+      "session"
+    ],
+    "date": [
+      "date",
+      "scan_date",
+      "session_date",
+      "acquisition_date"
+    ],
+    "region": [
+      "region_id",
+      "region",
+      "territory",
+      "territory_id",
+      "territorio",
+      "vessel_code",
+      "vessel",
+      "vaso",
+      "roi",
+      "structure",
+      "estructura"
+    ],
+    "region_label": [
+      "region_label",
+      "region_name",
+      "territory_name",
+      "vessel_name",
+      "nombre_region"
+    ],
+    "frame": [
+      "frame_index",
+      "frame"
+    ],
+    "side": [
+      "side",
+      "hemisphere",
+      "hemi",
+      "laterality",
+      "lateralidad",
+      "lado"
+    ],
+    "region_variant": [
+      "smoothing",
+      "smooth",
+      "kernel",
+      "fwhm",
+      "suavizado"
+    ],
+    "variable": [
+      "measurement",
+      "measure",
+      "metric",
+      "medida",
+      "variable",
+      "variable_id"
+    ],
+    "namespace_exact": [
+      "subject_uid",
+      "subject_id",
+      "participant_id",
+      "patient_id",
+      "subject",
+      "session",
+      "session_id",
+      "visit",
+      "visit_id",
+      "sex",
+      "birth_date"
+    ],
+    "identifier_prefixes": []
+  },
+  "local_project_id": "local_db",
+  "default_visit_label": "",
+  "visits": {},
+  "clinical_metadata_columns": [],
+  "sources": [],
+  "local_presets": []
+}

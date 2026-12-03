@@ -335,12 +335,25 @@ CONSERVATION_RULES: dict[str, ConservationRule] = {
                "to be positive by the PICA territory's supply.",
     ),
     "posterior_split": ConservationRule(
-        "posterior_split", "Basilar (+ PComms) → posterior cerebrals",
-        {"basi": 1.0, "lpcomm": 1.0, "rpcomm": 1.0, "lpca": -1.0, "rpca": -1.0},
+        "posterior_split", "Basilar → P1 segments",
+        {"basi": 1.0, "lpca": -1.0, "rpca": -1.0},
         caveat="AICA and SCA leave the basilar before the terminal bifurcation, so the residual "
-               "runs positive. The PComm terms are signed: positive means the carotid is feeding "
-               "the posterior circulation.",
-        signed_terms=("lpcomm", "rpcomm"),
+               "runs positive. The PComms join at the P1/P2 junction, downstream of the P1s "
+               "(``lpca`` / ``rpca``), so they are not part of this balance; see the PCA junctions.",
+    ),
+    "left_pca_junction": ConservationRule(
+        "left_pca_junction", "Left P1 + PComm → P2",
+        {"lpca": 1.0, "lpcomm": 1.0, "lpca2": -1.0},
+        caveat="The PComm term is signed: positive means the carotid feeds the PCA (a fetal PCA "
+               "has a small P1 and a large positive PComm). Thalamoperforators leaving the P1 make "
+               "the residual run slightly positive.",
+        signed_terms=("lpcomm",),
+    ),
+    "right_pca_junction": ConservationRule(
+        "right_pca_junction", "Right P1 + PComm → P2",
+        {"rpca": 1.0, "rpcomm": 1.0, "rpca2": -1.0},
+        caveat="The PComm term is signed: positive means the carotid feeds the PCA.",
+        signed_terms=("rpcomm",),
     ),
     "left_carotid_split": ConservationRule(
         "left_carotid_split", "Left ICA → left ACA + MCA (+ PComm)",

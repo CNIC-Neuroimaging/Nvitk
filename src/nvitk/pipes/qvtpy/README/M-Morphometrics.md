@@ -247,21 +247,32 @@ they have since been raised to 20 % (§5.2).
   reference and one signed deviation per path, for both kinds:
   1. *Signal*: the cross-section radius (`ray_median`; MIS where missing; `ROBUST_RADIUS_SOURCE`),
      running median over `ROBUST_RADIUS_MEDIAN_MM` (1 mm).
-  2. *Reference*: per junction-to-junction stretch, a robust LOWESS of log r (tricube window
-     `ROBUST_REFERENCE_BANDWIDTH_MM` = 20 mm, 4 Tukey-bisquare passes; bumps and dips are
-     down-weighted alike). Blanking zones and the path ends carry no weight and are bridged, never
-     extrapolated into. The siphon is fitted like the rest: bridging its 25-30 mm would read the
-     whole cavernous ICA as an enlargement and hide a C7 stenosis behind its step down. A weighted PAVA projection then lets the reference rise by
-     at most `ROBUST_MAX_RISE_PER_MM` (1 %/mm): the petrous → cavernous widening is followed, a
-     bulge cannot lift its own reference.
-  3. *Detection*: `d = r / ref − 1`. Core `|d| ≥ max(20 %, 3 σ_path)` (σ_path: the path's robust
-     scatter around the unconstrained fit), support half of it, the kind's minimum length. A point
-     has one sign, so it is never both kinds. No core lies in a bifurcation's blanking zone, in a
-     tip's wall ramp (two radii) or where the reference radius is under
+  2. *Reference*: per junction-to-junction stretch (stretches shorter than
+     `TAPER_STRETCH_MIN_LENGTH_MM` = 10 mm join a neighbour), a robust local-linear LOWESS of log r:
+     tricube window `ROBUST_REFERENCE_BANDWIDTH_MM` = 20 mm wide (±10 mm), evaluated at knots
+     every 0.5 mm, `ROBUST_REFERENCE_ITERATIONS` = 4 Tukey-bisquare passes (c = 4.685 σ,
+     σ = max(1.4826 · MAD, `ROBUST_MIN_SIGMA` = 0.03)); bumps and dips are down-weighted alike. A
+     stretch still under 10 mm, or with fewer than 10 weighted points, gets its weighted median.
+     Blanking zones (`BLANKING_MM` = 2 mm or `BLANKING_RADIUS_FACTOR` = 1.5 × r) and the path ends
+     (the larger end exclusion, 3 mm) carry no weight and are bridged, never extrapolated into. The siphon is fitted like the rest: bridging its 25-30 mm would read the
+     whole cavernous ICA as an enlargement and hide a C7 stenosis behind its step down. With
+     `ROBUST_REFERENCE_MONOTONE` (True), a weighted PAVA projection then lets the reference rise by
+     at most `ROBUST_MAX_RISE_PER_MM` (0.01 in log r per mm, ≈ 1 %/mm): the petrous → cavernous
+     widening is followed, a bulge cannot lift its own reference.
+  3. *Detection*: `d = r / ref − 1`. Core `|d| ≥ max(T, k σ_path)` with T =
+     `STENOSIS_THRESHOLD_PCT` / `ENLARGEMENT_THRESHOLD_PCT` (20 %) and k = `ROBUST_SIGMA_FACTOR`
+     (3; σ_path: the path's robust scatter around the unconstrained fit); support
+     `ROBUST_SUPPORT_FRACTION` (½) of the core threshold, same sign; internal gaps up to
+     `STENOSIS_/ENLARGEMENT_MAX_INTERNAL_GAP_MM` (1.5 mm) bridged; minimum length
+     `STENOSIS_MIN_LEN_MM` (3 mm) for stenoses and min(`ENLARGEMENT_MIN_LEN_MM`,
+     `ENLARGEMENT_MIN_SUPPORT_LENGTH_MM`) = 1.5 mm for enlargements. A point has one sign, so it is
+     never both kinds. No point within `STENOSIS_EXCLUDE_END_MM` (2 mm) / `ENLARGEMENT_EXCLUDE_END_MM`
+     (3 mm) of a path end or in a tip's wall ramp (two reference radii) belongs to a run, and no
+     core lies in a bifurcation's blanking zone or where the reference radius is under
      `ROBUST_MIN_REFERENCE_RADIUS_MM` (0.75 mm: a lumen 1–2 voxels across).
   4. *Lesion table*: severity against the robust reference at the extreme point
      (`reference = robust`); the windows (§6.3) only cross-check it. `in_siphon` counts only
-     together with `radius_disagreement`; `noisy_path` (σ_path > 10 %) ×0.8.
+     together with `radius_disagreement`; `noisy_path` (σ_path > `ROBUST_NOISY_SIGMA` = 0.10) ×0.8.
 - **`taper`**: cow_morpho's separate q85 stenosis / enlargement fits, below (§5.1–5.2), unchanged.
 
 **Bifurcations and vessel ends, both methods.** A run whose extreme point lies in a bifurcation's
@@ -519,7 +530,7 @@ an enlargement's severity on the other radius understated it.
   downstream, else none, with no healthy-point or junction rules. A lesion's narrowest point often
   lies several mm downstream of that window, so all the taper in between counted as stenosis.
 
-Neither method's windows reach into the first or last 3 mm of the path
+Neither method's windows reach into the first or last 5 mm of the path
 (`LESION_REFERENCE_EXCLUDE_END_MM`), where the seed point and the end taper sit, and each window
 needs ≥ 3 points.
 
@@ -547,11 +558,13 @@ change unreliable:
 | `reference_distal` / `reference_none` | 0.8 | no proximal reference window |
 | `reference_inconsistent` | 0.8 | `interpolated`: the proximal and distal medians differ by > 25 % (`LESION_REFERENCE_DISAGREEMENT_FRACTION`) |
 | `reference_fallback` | 0.8 | `interpolated`: no healthy window in the lesion's stretch, the plain windows were used |
-| `in_siphon` | 0.7 | overlaps the siphon mask |
+| `reference_crosses_junction` | 0.9 | a reference window had to leave the lesion's stretch |
+| `in_siphon` | 0.7 | overlaps the siphon mask (`robust_reference`: only together with `radius_disagreement`) |
+| `noisy_path` | 0.8 | `robust_reference`: the path's robust spread of r / ref − 1 exceeds `ROBUST_NOISY_SIGMA` (0.10) |
 | `near_vessel_end` | 0.6 | within 5 mm of a path end (`LESION_NEAR_END_MM`) |
 | `short` | 0.8 | shorter than 1.5 × the detection minimum length (stenoses 3 mm → < 4.5 mm; enlargements 1.5 mm → < 2.25 mm) |
 | `near_bifurcation` | 0.5 | within 3 mm of a junction (`LESION_NEAR_BIFURCATION_MM`) |
-| `radius_disagreement` | 0.7 | the cross-section/MIS ratio inside the lesion departs > 20 % from the path's own median ratio: one estimator sees the lesion, the other doesn't |
+| `radius_disagreement` | 0.7 | the cross-section/MIS ratio inside the lesion departs > 20 % (`LESION_RADIUS_DISAGREEMENT_FRACTION`) from the path's own median ratio: one estimator sees the lesion, the other doesn't |
 | `cross_section_gaps` | 0.8 | > 20 % of the lesion has no valid cross-section |
 
 Classes: **high** ≥ 0.7 (at most one mild penalty), **moderate** ≥ 0.4, **low** below. The class is
@@ -588,10 +601,38 @@ inspector (card and flags, no profile); they have no point or extent in the view
   diameter) is a `hypoplasia` row with `too_small`, and its subject status is `hypoplastic`.
 - An **A1 hypoplasia** gets a position where the missing A1 would run: midway between its ICA's end
   and the AComm (without one, the other A1's end), so the GUI can show and centre on it.
-- **`kind = fetal`**, one row per side, on the P2: the P1 absent, too small or hypoplastic, and in
-  the label volume the PComm touches the ICA and the P2 (directly, or through the P1 stump:
+- **`kind = fetal`**, one row per side, on the P2: the P1 absent (`p1_absent`), too small
+  (`p1_too_small`), hypoplastic (`p1_hypoplastic`, median diameter < 1 mm) or, since 2026-12-03,
+  present but carrying clearly less flow than the PComm (`p1_low_inflow`, a partial fetal PCA);
+  and in the label volume the PComm touches the ICA and the P2 (directly, or through the P1:
   `via_p1`). Placed at the PComm's centroid; `left_fetal_pca` / `right_fetal_pca` in the subject
   table and `has_fetal_pca` in the report and the database.
+- **The inflow rule.** TOF inflow enhancement grows with blood velocity, so a P1 that is open but
+  carries little flow is darker than its PComm. Each vessel's *core signal* is the median TOF
+  intensity on its skeleton, leaving out skeleton voxels within `FETAL_INFLOW_JUNCTION_MM` (1 mm)
+  of another label (the bright junctions; all skeleton voxels when fewer than 3 remain), which
+  also avoids the partial volume at the wall. The ratio P1 / PComm (`p1_pcomm_inflow_ratio`, on
+  the fetal row and as `left_/right_p1_pcomm_inflow_ratio` in the subject table) below
+  `FETAL_P1_INFLOW_RATIO` (1.1) makes the PCA fetal. The same ratio vetoes the size rules: a P1
+  too small for a centerline or < 1 mm wide is fetal only when the ratio is unmeasurable or below
+  the threshold, because VMTK also fails on normal P1s. The TOF is eICAB's `TOF_resampled`
+  (stage 7 finds it; `run_morphometrics_case(..., intensity_path=...)` elsewhere) and must share
+  the mask's voxel grid; without it only the diameter rules apply.
+- **Calibration (2026-12-03).** Against a neuroradiologist's per-side PCA reading (codebook
+  `CoW_PCA`: basilar / fetal right / left / both) of 630 PESA subjects with WB_pp masks (1260
+  sides, 169 fetal):
+  - the ratio separates the classes with AUC 0.981 (median 0.75 fetal vs 2.47 not), better than
+    the P1 / PComm diameter ratio (0.968);
+  - each half of a two-fold subject split chose 1.05–1.1 and scored kappa 0.82–0.84 on the other
+    half;
+  - on all subjects at 1.1: kappa 0.84, sensitivity 0.84, specificity 0.98, PPV 0.88;
+  - the previous rule (P1 absent / too small / < 1 mm) had kappa 0.40 and sensitivity 0.34;
+  - the size veto removed 27 false positives: non-fetal "too small" P1s, median 176 voxels,
+    ratio 1.6.
+
+  Remaining misses: 11 of 25 fail the topology check (PComm not touching ICA or P2 in the mask),
+  16 have a ratio ≥ 1.1. The size-only diameter rule adds nothing once the ratio is used. Script
+  inputs: `RESULTS/QVTPy/*/eicab` (WB_pp + TOF_resampled) and the stage-7 vessel summaries.
 
 ### 6.4 `subject_summary.csv` / `Subject` — one row per subject
 
@@ -599,6 +640,8 @@ inspector (card and flags, no profile); they have no point or extent in the view
 |---|---|
 | `{left_A1, right_A1, AComm, left_PComm, right_PComm, left_P1, right_P1}_status` | `absent` / `hypoplastic` (median diameter < `HYPOPLASIA_DIAMETER_MM` = 1 mm) / `present` |
 | `…_diameter_median_mm` | that vessel's median diameter |
+| `left_fetal_pca`, `right_fetal_pca` | a `fetal` row on that side (§6.3) |
+| `left_p1_pcomm_inflow_ratio`, `right_p1_pcomm_inflow_ratio` | P1 / PComm TOF core-signal ratio (NaN without both vessels or the TOF) |
 | `cow_variant_segments_present`, `cow_complete` | completeness of the circle |
 | `{pair}_{metric}_asymmetry_index` | 2·|L − R| / (L + R) for `main_length_mm`, `diameter_median_mm`, `tortuosity_dm`, `curvature_mean_1_per_mm` |
 | `n_vessels_present`, `total_centerline_length_mm`, `total_n_stenosis[_high_confidence]`, `total_n_enlargement[_high_confidence]`, `total_n_hypoplasia[_high_confidence]` | totals |
@@ -753,10 +796,19 @@ The parameters that move the numbers most (change them with `with_params`):
 | `TAPER_REFERENCE_PERCENTILE` / `_WINDOW_MM` | 85 / 20 | how generous the healthy reference is |
 | `SIPHON_LEGACY_MASK` | False | True = cow's (100 %-coverage) siphon mask |
 | `LESION_REFERENCE_METHOD` | `interpolated` | the lesion table's healthy reference: proximal + distal windows interpolated, or `proximal` (§6.3) |
-| `LESION_REFERENCE_GAP_MM` / `_WINDOW_LENGTH_MM` / `_SEARCH_MM` / `LESION_REFERENCE_EXCLUDE_END_MM` | 2 / 10 / 30 / 3 | the reference windows: gap from the lesion, length, how far they may search, kept clear of the path ends |
+| `LESION_REFERENCE_GAP_MM` / `_WINDOW_LENGTH_MM` / `_SEARCH_MM` / `LESION_REFERENCE_EXCLUDE_END_MM` | 2 / 10 / 30 / 5 | the reference windows: gap from the lesion, length, how far they may search, kept clear of the path ends |
 | `LESION_DETECTION_METHOD` | `robust_reference` | §5.0; `taper` = cow's fits |
-| `ROBUST_*` | see §5.0 | the robust reference: bandwidth 20 mm, max rise 1 %/mm, k σ = 3, support ½, min reference radius 0.75 mm |
+| `ROBUST_RADIUS_SOURCE` / `ROBUST_RADIUS_MEDIAN_MM` | `cross_section` / 1.0 | the robust method's signal (§5.0) |
+| `ROBUST_REFERENCE_BANDWIDTH_MM` / `ROBUST_REFERENCE_ITERATIONS` / `ROBUST_MIN_SIGMA` | 20 / 4 / 0.03 | LOWESS window (full width), bisquare passes, floor of the robust σ |
+| `ROBUST_REFERENCE_MONOTONE` / `ROBUST_MAX_RISE_PER_MM` | True / 0.01 | PAVA rise bound (log r per mm) |
+| `ROBUST_SIGMA_FACTOR` / `ROBUST_SUPPORT_FRACTION` / `ROBUST_MIN_REFERENCE_RADIUS_MM` | 3 / 0.5 / 0.75 | core threshold max(T, k σ_path), support fraction, resolution floor |
+| `ROBUST_NOISY_SIGMA` | 0.10 | σ_path above which a lesion is flagged `noisy_path` |
+| `STENOSIS_EXCLUDE_END_MM` / `ENLARGEMENT_EXCLUDE_END_MM` | 2 / 3 | no lesion point this close to a path end |
+| `STENOSIS_MAX_INTERNAL_GAP_MM` / `ENLARGEMENT_MAX_INTERNAL_GAP_MM` | 1.5 / 1.5 | gaps bridged inside a run |
+| `LESION_NEAR_END_MM` / `LESION_NEAR_BIFURCATION_MM` / `LESION_RADIUS_DISAGREEMENT_FRACTION` | 5 / 3 / 0.20 | confidence flags `near_vessel_end`, `near_bifurcation`, `radius_disagreement` |
 | `LESION_REFERENCE_DISAGREEMENT_FRACTION` | 0.25 | proximal vs distal median gap that flags `reference_inconsistent` |
+| `HYPOPLASIA_DIAMETER_MM` | 1.0 | median diameter below which a present vessel is `hypoplastic` |
+| `FETAL_P1_INFLOW_RATIO` / `FETAL_INFLOW_JUNCTION_MM` | 1.1 / 1.0 | fetal PCA: P1 / PComm TOF core-signal ratio below this (also vetoes the too-small / < 1 mm P1 rules when ≥); junction margin left out of the core signal (§6.3; calibrated on 630 radiologist-read subjects) |
 | `HYPOPLASIA_MAIN_VESSELS` | ICAs, BASILAR, M1s, A1s, PCA P1/P2 | the vessels whose absence (or a mask without a measured centerline, `too_small`) is a `hypoplasia` lesion (§6.3); an A2 / M2 never is |
 | `SIPHON_CURVATURE_SMOOTH_MM` / `SIPHON_KAPPA_THRESHOLD` / `SIPHON_DILATION_MM` | 3 / 0.20 / 5 | the siphon mask (§4) |
 | `MIN_CENTERLINE_PATH_LENGTH_MM` | 7.5 | which paths exist at all |

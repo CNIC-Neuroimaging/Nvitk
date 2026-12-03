@@ -1715,6 +1715,13 @@ def _run_gui_tool(
             )
             return coerce_tool_output(out)
 
+    if tool_id.startswith(("antsxnet_", "ants_")):
+        from nvitk.gui.tools.ants_registry import ANTS_TOOL_IDS, run_ants_tool
+
+        if tool_id in ANTS_TOOL_IDS:
+            with using("numpy"):
+                return run_ants_tool(tool_id, img, viewer, params)
+
     if tool_id == "seg_brain_extraction":
         from nvitk.segmentation.brain_extraction import brain_extraction
 
@@ -1782,7 +1789,7 @@ def _run_gui_tool(
     if tool_id == "seg_eicab":
         notify(
             "eICAB is cluster-oriented. Use: nvitk-eicab --help "
-            "or run the QVTpy / PESA-FAT pipeline stages with eICAB enabled."
+            "or run the QVTpy / PESA-HEALTH pipeline stages with eICAB enabled."
         )
         return None
 
@@ -4555,8 +4562,10 @@ def _run_viz_flow_traces(
     label_ids: list[int] | None,
 ) -> None:
     """Add an animated, dims-synced VMTK streamline/pathline overlay for the mask/label ids,
-    tracing every cardiac phase up front so scrubbing is instant."""
+    tracing every cardiac phase up front so scrubbing is instant; or (display ``particles`` /
+    ``both``) the pathlines replayed as particles looping through the cardiac cycle."""
     from nvitk.gui.viz.flow_traces import (
+        add_animated_flow_particles,
         add_animated_flow_traces_layer,
         build_flow_trace_cache,
         precompute_flow_trace_frames,
@@ -4599,6 +4608,14 @@ def _run_viz_flow_traces(
         notify("No voxels in mask for flow traces.", error=True)
         return
 
+    display = str(params.get("trace_display") or "lines").strip().lower()
+    if display not in ("lines", "particles", "both"):
+        display = "lines"
+    trace_mode = str(params.get("trace_mode") or "streamlines")
+    if display != "lines" and trace_mode != "pathlines":
+        # Particles move through the cycle: they need the time-resolved pathlines.
+        trace_mode = "pathlines"
+        notify("Particle display traces pathlines (time-resolved); 'Trace mode' set to pathlines.")
     notify(f"Tracing (VMTK) {_n_labels(mask_arr)} label(s) across cardiac phases…")
     cache = build_flow_trace_cache(
         ap_layer.data,
@@ -4607,7 +4624,7 @@ def _run_viz_flow_traces(
         mask_arr,
         phase_layer=ap_layer,
         label_ids=label_ids,
-        trace_mode=str(params.get("trace_mode") or "streamlines"),
+        trace_mode=trace_mode,
         n_seeds=int(params.get("n_seeds") or 64),
         max_length=float(params.get("max_length") or 35.0),
         stream_seed=int(params.get("stream_seed") or 42),
@@ -4626,6 +4643,38 @@ def _run_viz_flow_traces(
         per_vertex_color=bool(params.get("per_vertex_color", True)),
     )
     precompute_flow_trace_frames(cache)
+
+    if display in ("particles", "both"):
+        if display == "both":
+            add_animated_flow_traces_layer(
+                viewer,
+                cache,
+                phase_layer=ap_layer,
+                spatial_reference_layer=spatial_ref,
+                initial_time=int(params.get("time_index") or 0),
+                sync_dims=bool(params.get("sync_dims", True)),
+            )
+        particles = add_animated_flow_particles(
+            viewer,
+            cache,
+            phase_layer=ap_layer,
+            spatial_reference_layer=spatial_ref,
+            initial_time=int(params.get("time_index") or 0),
+            size=float(params.get("particle_size") or 1.0),
+            trail_dots=int(params.get("particle_trail") or 0),
+            cycle_seconds=float(params.get("particle_cycle_seconds") or 4.0),
+            autoplay=bool(params.get("particle_autoplay", True)),
+            sync_dims=bool(params.get("sync_dims", True)),
+        )
+        tracks = particles.tracks
+        notify(
+            f"Added layer {str(getattr(particles.layer, 'name', 'Flow particles'))!r}: "
+            f"{tracks.n_tracks} VMTK pathlines ({cache.params.n_seeds} seeds × {cache.n_time} release "
+            f"phases) replayed as particles, one cycle ({tracks.period:.3g} s) every "
+            f"{particles.cycle_seconds:.3g} s on screen. Play / pause, speed, size and trail are in the "
+            f"'Flow particles' panel. Active mask: {mask_layer.name}."
+        )
+        return
 
     playback = add_animated_flow_traces_layer(
         viewer,
@@ -5181,6 +5230,16 @@ def notify(message: str, *, error: bool = False) -> None:
     """Log *message* to the GUI log panel and show it as a Napari notification (error or info),
     silently ignoring failures if Napari's notification API is unavailable."""
     gui_log(message, error=error)
+    from nvitk.gui.core.main_thread import call_on_main, on_main_thread
+
+    if not on_main_thread():
+        # Napari's notifications build widgets: from a background tool, show it on the GUI thread.
+        call_on_main(_show_notification, message, error)
+        return
+    _show_notification(message, error)
+
+
+def _show_notification(message: str, error: bool) -> None:
     try:
         if error:
             from napari.utils.notifications import show_error

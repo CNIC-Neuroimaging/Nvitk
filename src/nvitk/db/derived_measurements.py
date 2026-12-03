@@ -12,7 +12,7 @@ Example (Peak Systolic Flow style)::
     spec = DerivedImageMeasurementSpec(
         variable_id=\"psf\",
         modality=\"4dflow\",
-        pipeline_id=\"4dflow_v2\",
+        pipeline_id=\"4dflow_v1\",
         source_file=\"derived\",
         source_sheet=\"psf\",
         source_column=\"psf\",

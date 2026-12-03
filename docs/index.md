@@ -65,7 +65,7 @@ segmentation, measurements, statistics, and the CPU/GPU backend.
 :::{grid-item-card} {octicon}`device-desktop` Napari GUI
 :link: gui/index
 :link-type: doc
-`nvitk-gui` — a Napari workbench with a 91-tool catalog, GPU toggle, mesh reconstruction,
+`nvitk` — a Napari workbench with a 91-tool catalog, GPU toggle, mesh reconstruction,
 and pipeline export.
 :::
 
@@ -79,7 +79,7 @@ brain/vascular plotting.
 :::{grid-item-card} {octicon}`workflow` Pipelines
 :link: pipelines/index
 :link-type: doc
-End-to-end batch pipelines: PESA-Fat (CT/PET, DIXON), QVTPy (4D-flow hemodynamics),
+End-to-end batch pipelines: PESA-Health (CT/PET, DIXON), QVTPy (4D-flow hemodynamics),
 TopBrain (vessel segmentation) and CViT (convolutional vision transformers), local or
 SGE-cluster execution.
 :::
@@ -90,13 +90,13 @@ SGE-cluster execution.
 - **One codebase, two backends** — write code once against `nvitk.core`'s NumPy/CuPy proxy
   (`setup()`, `using()`, `get_current_backend()`) and switch between CPU and GPU execution
   per-call, per-scope, or process-wide, without branching your code.
-- **A real GUI, not a demo** — the Napari workbench (`nvitk-gui`) exposes nearly the entire
+- **A real GUI, not a demo** — the Napari workbench (`nvitk`) exposes nearly the entire
   tool catalog through a form-driven dock, with its own prioritized NIfTI/DICOM/TIFF/ND2
   reader plugin.
 - **A dedicated stats workbench** — `nvitk-statsmodels` runs standalone (no Napari/GPU
   context needed) for mixed-effects models, MMRM, robust regression, SEM/network models,
   and cluster-bootstrap mediation analysis over cohort measurement tables.
-- **Cluster-aware pipelines** — PESA-Fat and QVTPy run identically `--submit local` or
+- **Cluster-aware pipelines** — PESA-Health and QVTPy run identically `--submit local` or
   `--submit sge`, with per-subject array-job dispatch and dependency chaining.
 - **Deep-learning segmentation on nnU-Net** — TopBrain and CViT train, pre-train and infer on
   vendored nnU-Net / nnssl engines; CViT adds convolutional-token vision transformers with an

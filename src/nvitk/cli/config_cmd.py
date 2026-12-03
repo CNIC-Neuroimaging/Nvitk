@@ -1,8 +1,10 @@
 """``nvitk-config``: inspect and scaffold nvitk's configuration.
 
-nvitk reads its site settings from four JSON files (``sge.json``, ``settings.json``,
-``xnat.json``, and ``gui.json``, which the GUI writes for itself) found in a configuration
-directory. This command answers the three questions a
+nvitk reads its site settings from JSON files (``sge.json``, ``settings.json``,
+``atlas.json``, ``xnat.json``, and ``gui.json``, which the GUI writes for itself) found in a
+configuration directory. A dataset's own settings (``dataset.json``, ``xnat_rules.json``) are not
+here: they live in the dataset's ``catalog/`` folder and grow with its imports; ``validate``
+checks them too. This command answers the three questions a
 new install raises: *where does that directory go*, *which file am I using*, and
 *what do I have to fill in*.
 
@@ -12,6 +14,7 @@ new install raises: *where does that directory go*, *which file am I using*, and
     nvitk-config init              # create a starter config from the bundled templates
     nvitk-config show              # resolved values, and which file each came from
     nvitk-config validate          # report settings that are missing or still placeholders
+    nvitk-config test-xnat-rules "3D T1 MPRAGE" --project MY_PROJECT   # how a scan classifies
 """
 
 from __future__ import annotations
@@ -28,7 +31,10 @@ from nvitk.core import config_paths
 #: rather than only from a source checkout.
 TEMPLATE_DIR = Path(__file__).resolve().parent / "config_templates"
 
-CONFIG_FILES = ("sge.json", "settings.json", "xnat.json", "gui.json")
+CONFIG_FILES = ("sge.json", "settings.json", "atlas.json", "xnat.json", "gui.json")
+
+#: The working dataset's own settings, in its ``catalog/`` folder (checked by ``validate``).
+DATASET_FILES = ("dataset.json", "xnat_rules.json")
 
 #: Keys whose value is an opaque blob rather than a setting: printing a few
 #: hundred characters of base64 into a settings listing helps nobody.
@@ -207,13 +213,67 @@ def validate_cmd() -> None:
         else:
             click.echo(click.style(f"{name}: ok", fg="green"))
 
+    problems += _validate_dataset_files()
+
     if problems:
         click.echo(
-            f"\n{problems} setting(s) still hold template placeholders. "
+            f"\n{problems} setting(s) still hold template placeholders or problems. "
             "Anything you do not need can be deleted rather than filled in — "
             "nvitk reports a missing key by name when a command actually requires it."
         )
         raise SystemExit(1)
+
+
+def _validate_dataset_files() -> int:
+    """Check the working dataset's ``dataset.json`` / ``xnat_rules.json``; returns the problem count."""
+    from nvitk.db.config import dataset_config, xnat_rules
+
+    problems = 0
+    for name, module in zip(DATASET_FILES, (dataset_config, xnat_rules)):
+        path = module.config_path()
+        if path is None:
+            click.echo(f"{name}: not created yet in the working dataset (created by its imports / XNAT refreshes)")
+            continue
+        found = module.validate(_read_any(path))
+        if found:
+            problems += len(found)
+            click.echo(click.style(f"{name}: {len(found)} problem(s)  ({path})", fg="red"))
+            for line in found:
+                click.echo(f"   {line}")
+        else:
+            click.echo(click.style(f"{name}: ok  ({path})", fg="green"))
+    return problems
+
+
+@main.command("test-xnat-rules")
+@click.argument("descriptions", nargs=-1, required=True)
+@click.option("--project", default=None, help="Classify with this project's classifier (default: the default one).")
+@click.option("--quality", default=None, help="Scan quality to classify with (default: unknown).")
+@click.option("--rules", "rules_path", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Rules file to test (default: the one in force).")
+def test_xnat_rules_cmd(descriptions: tuple[str, ...], project: str | None, quality: str | None, rules_path: Path | None) -> None:
+    """Show how series descriptions classify, and which rule decided."""
+    from nvitk.db.config.xnat_rules import load_xnat_rules
+
+    rules = load_xnat_rules(rules_path)
+    classifier = rules.classifier_for(project) if project else rules.default()
+    click.echo(f"rules: {rules.source or 'packaged default'}  classifier: {classifier.name}")
+    for description in descriptions:
+        scan = {"series_description": description, "quality": quality}
+        hit = None
+        for rule in classifier.rules:
+            if not classifier.quality_ok(quality) and not rule.ignore_quality:
+                continue
+            result = rule.apply(scan)
+            if result is not None:
+                hit = (rule.name, result)
+                break
+        if hit is None:
+            click.echo(f"  {description!r:<40} -> (no match)")
+        else:
+            result = hit[1]
+            slot = rules.asset_slot(str(result.get("sequence") or "")) if result.get("sequence") else "-"
+            click.echo(f"  {description!r:<40} -> {result.get('sequence') or result}  slot={slot}  [{hit[0]}]")
 
 
 if __name__ == "__main__":

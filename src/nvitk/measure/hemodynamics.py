@@ -52,40 +52,42 @@ def mean_flow_ml_min(flow_pulsatile) -> float:
 
     Same quantity as :func:`flow_per_heart_cycle_ml_s` scaled by
     :data:`ML_S_TO_ML_MIN`, but ``|Q(t)|`` is taken first so a flipped plane
-    normal (tangent polarity) cannot cancel the mean: this matches how
-    ``loc_mean_flow_ml_s`` and the ``flow_mean`` DB variable are reported.
+    normal (tangent polarity) cannot cancel the mean. For interactive planes whose
+    tangent has no flow convention (the GUI); stage 6 orients its planes and reports
+    signed flow (``loc_mean_flow_ml_s``) instead.
     """
     x = np.abs(as_backend_array(flow_pulsatile).astype(np.float64).reshape(-1))
     return flow_per_heart_cycle_ml_s(x) * ML_S_TO_ML_MIN
 
 
 def pulsatility_index_qvt(flow_pulsatile, *, eps: float = 1e-9):
-    """PI = (max - min) / mean(Q) on a non-negative flow series.
+    """Gosling PI = (max − min) / |mean(Q)| of a flow series.
 
-    Callers should pass ``abs(Q(t))`` so tangent polarity cannot flip the sign of
-    mean flow / PI (QVTplus-style magnitude reporting).
+    On a signed series (oriented plane normal, positive = antegrade) a reversal keeps its
+    sign, so max − min spans it; on a non-negative series this is the QVT definition.
     """
-    x = np.abs(as_backend_array(flow_pulsatile).astype(np.float64).reshape(-1))
+    x = as_backend_array(flow_pulsatile).astype(np.float64).reshape(-1)
     if x.size == 0:
         return float("nan")
-    den = float(np.mean(x))
+    den = abs(float(np.mean(x)))
     if den <= eps:
         return float("nan")
     return float((float(np.max(x)) - float(np.min(x))) / den)
 
 
 def pulsatility_index(flow_t, *, eps: float = 1e-9):
-    """PI = (max_t - min_t) / mean(Q) per row on non-negative flow.
+    """Gosling PI = (max_t − min_t) / |mean_t(Q)| per row.
 
-    Absolute value is applied so signed through-plane polarity does not invert
-    the denominator. Prefer abs'ing ``Q(t)`` once upstream when possible.
+    Works on signed flow (an oriented plane normal: a reversal keeps its sign and widens
+    max − min) as on non-negative flow; the denominator's absolute value keeps a retrograde
+    mean from inverting the index.
     """
-    x = np.abs(as_backend_array(flow_t).astype(np.float64))
+    x = as_backend_array(flow_t).astype(np.float64)
     if x.ndim == 1:
         x = x.reshape(1, -1)
     mx = np.max(x, axis=1)
     mn = np.min(x, axis=1)
-    mu = np.mean(x, axis=1)
+    mu = np.abs(np.mean(x, axis=1))
     return ((mx - mn) / np.maximum(mu, eps)).astype(np.float64)
 
 

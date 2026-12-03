@@ -39,6 +39,7 @@ from nvitk.pipes.qvtpy.util.io.sge_backend import (
     sge_stage_use_nv,
 )
 from nvitk.core.logger import Logger
+from nvitk.io.conversors._phase2volume_bg import velocity_background_3vector
 from nvitk.io.conversors.phase2volume import discover_phase_inputs
 from nvitk.io.imageio import imread
 from nvitk.measure.hemodynamics import velocity_mm_s_from_phases
@@ -50,6 +51,7 @@ from nvitk.pipes.qvtpy.util.centerline.centerline_io import (
     load_arterial_centerlines,
     load_centerlines,
 )
+from nvitk.pipes.qvtpy.util.hemodynamics.flow_direction import FlowDirection
 from nvitk.pipes.qvtpy.util.loc.loc_measure import run_loc_measurements
 from nvitk.pipes.qvtpy.util.hemodynamics.measure_qc import save_loc_cross_section_qc_png
 from nvitk.pipes.qvtpy.util.hemodynamics.vessel_hemodynamics import compute_vessel_hemodynamics
@@ -325,6 +327,7 @@ def _run_vessel_hemodynamics(
     summary: dict[str, int],
     save_plots: bool = False,
     seg_metadata: dict | None = None,
+    affine: Any = None,
 ) -> None:
     """Sample dense PITC/PWV and write ``pitc_profile.csv`` + ``vessel_hemodynamics.csv``."""
     if not bool(np.any(volume_seg)):
@@ -375,6 +378,7 @@ def _run_vessel_hemodynamics(
         # Always collect plot/geometry data so QC can reload pipeline results
         # without recomputing in the GUI (PNGs remain gated by save_plots).
         collect_plot_data=True,
+        affine=affine,
     )
 
     with (out_dir / "pitc_profile.csv").open("w", newline="", encoding="utf-8") as fh:
@@ -484,8 +488,17 @@ def run_subject(
     pitc_measure_resegment: bool = False,
     pitc_label_constrain: bool = True,
     save_plots: bool = False,
+    background_correction: bool = True,
 ) -> Path:
-    """Measure flow metrics at each LOC; return stage-6 output directory."""
+    """Measure flow metrics at each LOC; return stage-6 output directory.
+
+    Velocities are background-corrected first (*background_correction*: one second-order
+    polynomial per component fitted on static tissue,
+    :func:`~nvitk.io.conversors._phase2volume_bg.velocity_background_3vector`, the correction
+    stage 0 applies before deriving the CD), and flows are signed: each plane normal is oriented
+    by the vessel's flow convention (:mod:`~nvitk.pipes.qvtpy.util.hemodynamics.flow_direction`),
+    positive = antegrade. Cross-sections are sampled on millimetre planes
+    (:func:`~nvitk.measure.cross_section.physical_plane_frame`)."""
     # Prerequisites: stage5 locs.csv
     loc_csv = _stage5_dir(output_root, subject) / "locs.csv"
     if not loc_csv.is_file():
@@ -515,9 +528,32 @@ def run_subject(
     rl = as_backend_array(imread(inputs.rl_phase_path).data).astype(np.float64)
     fh = as_backend_array(imread(inputs.fh_phase_path).data).astype(np.float64)
     vx, vy, vz = velocity_mm_s_from_phases(ap, rl, fh)
+    del ap, rl, fh
     if vx.ndim != 4:
         raise ValueError("Expected 4D phase volumes for LOC-wise time series.")
     nt = int(vx.shape[3])
+    affine = imread(inputs.ap_phase_path).affine
+    seg_for_orientation = volume_seg
+    if seg_for_orientation is None:
+        try:
+            seg_for_orientation = _load_seg_4dflow(output_root, subject)
+        except FileNotFoundError:
+            seg_for_orientation = None
+    bg_info: dict[str, Any] | None = None
+    if background_correction:
+        # Offsets are constant over the cycle: one 3D background per component, off every frame.
+        (bg_x, bg_y, bg_z), bg_info = velocity_background_3vector(
+            vx, vy, vz, mag, exclude=seg_for_orientation)
+        vx -= bg_x[..., None]
+        vy -= bg_y[..., None]
+        vz -= bg_z[..., None]
+        del bg_x, bg_y, bg_z
+        log.info(
+            f"[{subject}] stage6: velocity background removed (static voxels "
+            f"{bg_info['n_static_voxels']}, RMS x/y/z {bg_info['rms_x']:.2f}/{bg_info['rms_y']:.2f}/"
+            f"{bg_info['rms_z']:.2f} mm/s)"
+        )
+    direction = FlowDirection(seg_for_orientation, voxel_spacing, affine)
 
     vel_cols = [f"loc_velocity_mm_s_t{t}" for t in range(nt)]
     flow_cols = [f"loc_flow_ml_s_t{t}" for t in range(nt)]
@@ -532,6 +568,9 @@ def run_subject(
         "loc_mean_flow_ml_s",
         "loc_pi",
         "loc_ri",
+        "loc_flow_sign",
+        "loc_flow_convention",
+        "loc_flow_direction_basis",
         *vel_cols,
         *flow_cols,
     ]
@@ -582,6 +621,7 @@ def run_subject(
         cross_section_plane_interp=cross_section_plane_interp,
         cs_supersampling=cs_supersampling,
         volume_seg=volume_seg,
+        direction=direction,
     )
     qc_paths: list[str] = []
     for row, _rec in zip(loc_rows, rows_out):
@@ -665,6 +705,7 @@ def run_subject(
                 summary=pitc_summary,
                 save_plots=save_plots,
                 seg_metadata=seg_metadata,
+                affine=affine,
             )
         except Exception as exc:
             import traceback
@@ -691,7 +732,10 @@ def run_subject(
                 "measure_thr_algorithm": str(measure_thr_algorithm),
                 "cross_section_radius_vox": float(cross_section_radius_vox),
                 "cross_section_plane_interp": int(cross_section_plane_interp),
-                "reported_flow_velocity_as_magnitude": True,
+                "reported_flow_velocity_as_magnitude": False,
+                "flow_sign_convention": "positive = antegrade (flow_direction.FLOW_DIRECTION_RULES)",
+                "cross_section_plane": "millimetre plane, square pixels (physical_plane_frame)",
+                "velocity_background_correction": bg_info if bg_info is not None else False,
                 "cross_section_qc_dir": "cross-sections",
                 "cross_section_qc_pngs": qc_paths,
             },
@@ -965,6 +1009,12 @@ def submit_subject_sge(
     help="Intersect in-plane mask with seg_4dflow vessel label.",
 )
 @click.option(
+    "--background-correction/--no-background-correction",
+    default=True,
+    show_default=True,
+    help="Subtract the static-tissue polynomial velocity background before measuring.",
+)
+@click.option(
     "--save-plots/--no-save-plots",
     default=False,
     show_default=True,
@@ -987,6 +1037,7 @@ def main(
     pitc_quality_metric: str,
     pitc_measure_resegment: bool,
     pitc_label_constrain: bool,
+    background_correction: bool,
     save_plots: bool,
 ) -> None:
     """CLI entry point (``qvtpy-stage6-measure``): run stage 6 vessel/hemodynamic measurement
@@ -1010,6 +1061,7 @@ def main(
         pitc_measure_resegment=pitc_measure_resegment,
         pitc_label_constrain=pitc_label_constrain,
         save_plots=save_plots,
+        background_correction=background_correction,
     )
 
 

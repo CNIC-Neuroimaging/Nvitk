@@ -681,6 +681,14 @@ volume seeds inside the mask; colour is by speed, integration time or arc length
 traced up front, so scrubbing the cardiac phase is instant. The standalone `nvitk-qvtpy-flowshow`
 viewer uses the same tracer.
 
+*Display* picks how the traces are drawn: **lines** (the paths above), **particles**, or
+**both**. Particles replay the pathlines as moving spheres, coloured like the lines, with a
+fading trail. Each cardiac phase releases one cohort from the seeds, and the cohorts loop together
+through the periodic cycle. Particle display always traces pathlines. A *Flow particles* panel
+has play / pause, a cycle-position slider, the screen time of one cycle, particle size, and trail
+length. It can also move the cardiac-phase slider along, so the phase images follow the
+particles. While paused, scrubbing that slider moves the particles to the chosen phase.
+
 Tools that act on labels run on the labels currently **shown** on a label layer — the
 selection made in the **Labels** panel or from the layer's ▾ in the layer list — or on the
 ids typed in the form's *Label id(s)* field. The dock (`nvitk.gui.tools.dock`) adds a

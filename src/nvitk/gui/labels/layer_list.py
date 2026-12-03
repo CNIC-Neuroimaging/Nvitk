@@ -260,6 +260,35 @@ def _delegate_class() -> type:
         def _layer(index: Any) -> Any:
             return index.data(ItemRole)
 
+        def show_context_menu(self, index: Any, model: Any, pos: Any, parent: Any) -> None:
+            """nvitk's layer actions first (controls pop-over, render preset, reorient, label
+            vocabulary), then Napari's own menu."""
+            from qtpy.QtWidgets import QMenu
+
+            layer = self._layer(index)
+            if layer is None:
+                return super().show_context_menu(index, model, pos, parent)
+            menu = QMenu(parent)
+            try:
+                _fill_layer_menu(menu, self._viewer, layer, pos)
+            except Exception:  # noqa: BLE001 (nvitk's part must not cost Napari's menu)
+                menu.clear()
+            try:
+                from napari._app_model.context import get_context
+                from napari._qt._qapp_model import build_qmodel_menu
+                from napari._app_model.constants import MenuId
+
+                if not hasattr(self, "_context_menu"):
+                    self._context_menu = build_qmodel_menu(MenuId.LAYERLIST_CONTEXT, parent=parent)
+                self._context_menu.update_from_context(get_context(model.sourceModel()._root))
+                napari_menu = menu.addMenu("Napari")
+                for action in self._context_menu.actions():
+                    napari_menu.addAction(action)
+            except Exception:  # noqa: BLE001 (Napari internals moved: offer theirs separately)
+                more = menu.addAction("Napari layer actions…")
+                more.triggered.connect(lambda: super(LabelListDelegate, self).show_context_menu(index, model, pos, parent))
+            menu.exec_(pos)
+
         def _has_chip(self, index: Any) -> bool:
             return _known_label_like(self._layer(index))
 
@@ -838,6 +867,249 @@ class _WheelInLabels(QObject):
         steps = -int(delta / 40) or (-1 if delta > 0 else 1)
         # A list already at its end hands the wheel back to the layer list.
         return self._delegate.scroll(layer, steps)
+
+
+def _fill_layer_menu(menu: Any, viewer: Any, layer: Any, pos: Any) -> None:
+    """nvitk's entries of the layer-list context menu for *layer*."""
+    from nvitk.gui.core.icons import icon
+    from nvitk.gui.core.orientation import ORIENTATION_CODES, layer_orientation_codes
+
+    controls = menu.addAction(icon("sliders"), "Controls…")
+    controls.setToolTip("Napari's controls for this layer (and its labels), in a pop-over.")
+
+    def _open() -> None:
+        from nvitk.gui.labels.layer_popover import show_layer_popover
+
+        show_layer_popover(viewer, layer, pos)
+
+    controls.triggered.connect(_open)
+    kind = type(layer).__name__
+    selection = viewer.layers.selection
+
+    def _targets() -> list[Any]:
+        chosen = [l for l in viewer.layers if l in selection]
+        return chosen if layer in chosen else [layer]
+
+    if kind in ("Image", "Labels", "Surface", "Points"):
+        export = menu.addAction(icon("save"), "Export…")
+        export.setToolTip("Save this layer to a file: path, format and affine options, in a pop-over.")
+
+        def _export() -> None:
+            from nvitk.gui.io.export_popover import show_export_popover
+
+            show_export_popover(viewer, layer, pos)
+
+        export.triggered.connect(_export)
+    centre = menu.addAction(icon("target"), "Center 3D view on this")
+    centre.setToolTip("Centre the 3D view on this layer (the selected ones, if it is among them) and zoom "
+                      "to fit, keeping the viewing angle.")
+
+    def _centre() -> None:
+        from nvitk.gui.viz.main_canvas import center_view_on
+
+        center_view_on(viewer, _targets())
+
+    centre.triggered.connect(_centre)
+    from nvitk.gui.viz.layer_transform import has_origin, reset_transform
+
+    moved = [t for t in _targets() if has_origin(t)]
+    if moved:
+        reset = menu.addAction(icon("restore"), "Reset transform")
+        reset.setToolTip("Put the layer (the selected ones, if it is among them) back where it was before "
+                         "it was moved by hand in Transform mode.")
+        reset.triggered.connect(lambda: [reset_transform(t) for t in moved])
+    mesh_panel = getattr(viewer, "_nvitk_mesh_panel", None)
+    if mesh_panel is not None and kind in ("Surface", "Points"):
+        try:
+            from nvitk.gui.mesh.layers import layer_kind
+
+            is_shape = layer_kind(layer) in ("mesh", "series", "points")
+        except Exception:  # noqa: BLE001
+            is_shape = kind == "Surface"
+        if is_shape:
+            display = menu.addAction(icon("droplet"), "Mesh display…")
+            display.setToolTip("The Meshlab panel's Display (colour by a field, colormap, opacity, wireframe, "
+                               "points…) for this layer, in a pop-over.")
+            display.triggered.connect(lambda: mesh_panel.show_display_popover(layer, pos))
+    if kind in ("Image", "Labels"):
+        from nvitk.gui.labels.layer_popover import show_inspect_popover
+        from nvitk.gui.panels.dicom_tags import layer_has_dicom_tags
+
+        props = menu.addAction(icon("info"), "Image properties…")
+        props.setToolTip("Grid, spacing, orientation, dtype and value range of this layer, in a pop-over.")
+        props.triggered.connect(lambda: show_inspect_popover(viewer, layer, "properties", pos))
+        tags = menu.addAction(icon("tag"), "DICOM tags…")
+        has_tags = layer_has_dicom_tags(layer)
+        tags.setEnabled(has_tags)
+        tags.setToolTip("The DICOM header this layer was read from, searchable, in a pop-over."
+                        if has_tags else "This layer was not read from DICOM (no tags kept).")
+        tags.triggered.connect(lambda: show_inspect_popover(viewer, layer, "dicom", pos))
+    if kind in ("Image", "Labels"):
+        from nvitk.gui.viz.render_presets import build_preset_menu
+
+        render = menu.addMenu(icon("droplet"), "Render preset")
+        render.aboutToShow.connect(lambda m=render: (m.clear(), build_preset_menu(m, _targets)))
+    if layer_orientation_codes(layer) is not None:
+        orient = menu.addMenu(icon("move"), "Reorient selected")
+
+        def _reorient(code: str) -> None:
+            from nvitk.gui.tools.orient_quick import reorient_selected
+
+            if layer not in selection:
+                selection.active = layer
+            reorient_selected(viewer, code)
+
+        for code in ORIENTATION_CODES:
+            action = orient.addAction(code)
+            action.triggered.connect(lambda _=False, c=code: _reorient(c))
+    if kind in ("Image", "Labels"):
+        from nvitk.gui.core.roi_world import WorldBox, crop_layers, current_box, set_box
+
+        crop = menu.addAction(icon("crop"), "Crop selected to the ROI box")
+        crop.setEnabled(current_box(viewer) is not None)
+        crop.triggered.connect(lambda: crop_layers(viewer, _targets(), current_box(viewer)))
+        if kind == "Labels" or is_label_like_layer(layer):
+            fit = menu.addAction(icon("roi_box"), "Set the ROI box around these labels")
+            fit.triggered.connect(lambda: set_box(viewer, WorldBox.from_labels(layer, margin_mm=5.0)))
+    if kind == "Labels" or is_label_like_layer(layer):
+        colours = menu.addMenu(icon("droplet"), "Label colormap")
+        colours.setToolTip("Recolour every label of this layer (and of the other selected label layers) "
+                           "from a palette; hidden labels stay hidden.")
+        colours.aboutToShow.connect(lambda m=colours: (m.clear(), _fill_label_colormap_menu(m, viewer, layer, _targets)))
+        meshes = menu.addAction(icon("mesh"), "Surfaces per label")
+        meshes.setToolTip("Marching cubes of every label of this layer (and of the other selected label layers): "
+                          "one surface per label, named and coloured after it, gathered in a folder. Labels "
+                          "hidden in the label list are left out. Settings: Meshlab › Surfaces from labels / mask.")
+        meshes.triggered.connect(lambda: surfaces_per_label_layers(viewer, _targets()))
+        mesh_panel_ = getattr(viewer, "_nvitk_mesh_panel", None)
+        if mesh_panel_ is not None:
+            more = menu.addAction(icon("sliders"), "Surfaces from labels… (Meshlab)")
+            more.setToolTip("Open Meshlab's Surfaces from labels / mask on this layer, to pick the labels, "
+                            "the output (per label, coloured by label, merged, groups), smoothing and decimation.")
+            more.triggered.connect(lambda: _open_mesh_surfaces(viewer, mesh_panel_, layer))
+        from nvitk.gui.labels.catalog import get_schema, layer_schema_key, rank_schemas, remember_layer_schema
+
+        vocab = menu.addMenu(icon("tag"), "Label vocabulary")
+        current = layer_schema_key(layer)
+        for key, score in rank_schemas(layer, top=5):
+            schema = get_schema(key)
+            if schema is None:
+                continue
+            action = vocab.addAction(f"{schema.title}  ({score:.2f})")
+            action.setCheckable(True)
+            action.setChecked(key == current)
+            action.triggered.connect(lambda _=False, k=key: remember_layer_schema(layer, k))
+        if vocab.isEmpty():
+            vocab.addAction("(no vocabulary matches these ids)").setEnabled(False)
+    menu.addSeparator()
+
+
+def _fill_label_colormap_menu(menu: Any, viewer: Any, layer: Any, targets: Any) -> None:
+    """The palettes of the Labels panel's colormap list, Napari's default, and a shuffle."""
+    from nvitk.gui.labels.visibility import LABEL_COLORMAPS, stored_label_colormap
+
+    current = stored_label_colormap(layer)
+    for label, key in LABEL_COLORMAPS:
+        action = menu.addAction(label)
+        action.setCheckable(True)
+        action.setChecked(key == current)
+        action.triggered.connect(lambda _=False, k=key: recolour_label_layers(viewer, targets(), k))
+    menu.addSeparator()
+    shuffle = menu.addAction("Shuffle colours (Napari's random palette)")
+    shuffle.triggered.connect(lambda: recolour_label_layers(viewer, targets(), None))
+
+
+def surfaces_per_label_layers(viewer: Any, layers: list[Any]) -> list[str]:
+    """One surface per (shown) label of each of *layers* (see
+    :func:`nvitk.gui.mesh.operations.surfaces_per_label`); returns the messages."""
+    from nvitk.gui.core.activity import activity
+    from nvitk.gui.labels.visibility import stored_visible_ids
+    from nvitk.gui.mesh.operations import surfaces_per_label
+    from nvitk.gui.tools.runner import notify
+
+    messages = []
+    for layer in layers:
+        if not (type(layer).__name__ == "Labels" or is_label_like_layer(layer)):
+            continue
+        shown = stored_visible_ids(layer)
+        try:
+            with activity(f"Surfaces per label of “{layer.name}”"):
+                if shown is not None and len(shown) == 0:
+                    raise ValueError("every label is hidden in the label list")
+                result = surfaces_per_label(viewer, layer, labels=list(shown) if shown else None)
+            messages.append(result.message)
+            notify(result.message)
+        except Exception as exc:  # noqa: BLE001 (report, never crash the menu)
+            messages.append(f"{layer.name}: {exc}")
+            notify(f"Surfaces per label of “{layer.name}” failed: {exc}", error=True)
+    return messages
+
+
+def _open_mesh_surfaces(viewer: Any, mesh_panel: Any, layer: Any) -> None:
+    """Show the Meshlab panel on "Surfaces from labels / mask" with *layer* active."""
+    try:
+        viewer.layers.selection.active = layer
+        mesh_panel.select("surfaces")
+        from nvitk.gui.core.workspace import raise_panel
+
+        shell = getattr(viewer, "_nvitk_shell", None)
+        if shell is not None:
+            try:
+                shell.show_module("mesh")
+            except Exception:  # noqa: BLE001
+                pass
+        raise_panel(viewer, "nvitk:mesh")
+    except Exception:  # noqa: BLE001 (a panel layout without the Meshlab tab)
+        pass
+
+
+def recolour_label_layers(viewer: Any, layers: list[Any], colormap: str | None) -> list[Any]:
+    """Recolour the label layers among *layers* from *colormap* (a key of ``LABEL_COLORMAPS``;
+    ``""`` Napari's default, ``None`` a new random shuffle of it). Label-like images become
+    Labels first. Labels hidden in the label list stay hidden. Returns the layers recoloured."""
+    from nvitk.gui.labels.selector import LabelSelectorWidget
+    from nvitk.gui.labels.visibility import (
+        apply_label_colormap,
+        apply_label_visibility,
+        ensure_labels_layer,
+        stored_visible_ids,
+    )
+    from nvitk.gui.tools.runner import notify
+
+    done: list[Any] = []
+    for layer in layers:
+        if type(layer).__name__ != "Labels":
+            if not is_label_like_layer(layer):
+                continue
+            try:
+                layer = ensure_labels_layer(viewer, layer)
+            except Exception:  # noqa: BLE001
+                continue
+        visible = stored_visible_ids(layer)
+        selected = list(visible) if visible is not None else None
+        try:
+            if colormap is None:
+                apply_label_colormap(layer, "", selected_ids=None)
+                layer.new_colormap()
+                if selected is not None:
+                    apply_label_visibility(layer, selected)
+            else:
+                apply_label_colormap(layer, colormap, selected_ids=selected)
+        except Exception as exc:  # noqa: BLE001
+            notify(f"Could not recolour {layer.name}: {exc}", error=True)
+            continue
+        done.append(layer)
+    # The Labels panel's colormap list and swatches follow.
+    try:
+        window = viewer.window._qt_window
+        for selector in window.findChildren(LabelSelectorWidget):
+            bound = getattr(selector, "_layer_ref", None)
+            if any(bound is l for l in done):
+                selector.set_colormap_key(colormap or "")
+                selector._sync_color_buttons(bound)
+    except Exception:  # noqa: BLE001 (cosmetic)
+        pass
+    return done
 
 
 def install_layer_list_label_buttons(viewer: Any) -> Any | None:

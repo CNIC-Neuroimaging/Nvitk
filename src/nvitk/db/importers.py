@@ -48,23 +48,39 @@ def _cli_decorator(*args, **kwargs):
 _click_command = click.command if click is not None else _cli_decorator
 _click_option = click.option if click is not None else _cli_decorator
 
-SUBJECT_UID_CANDIDATES = [
-    "subject_uid",
-    "patient_id",
-    "pesa_id",
-    "patientid",
-    "codigoimagen",
-    "codigoimagen_x",
-    "subject",
-    "subject_id",
-    "pesa",
-    "seqn",
-    "codi sub.",
-    "codisub",
-]
-VISIT_CANDIDATES = ["visit_id", "visit", "visit_label", "visit_number", "visita"]
-SESSION_CANDIDATES = ["session_uid", "session_id", "mri_id", "mr id", "experiment_label", "session"]
-DATE_CANDIDATES = ["date", "imagingdate", "measured_at", "scan_date", "session_date", "psqdate_reconocimiento_medico"]
+def _dataset_config():
+    """The dataset config in force (``dataset.json``, or the packaged default)."""
+    from nvitk.db.config.dataset_config import load_dataset_config
+
+    return load_dataset_config()
+
+
+# Columns that may hold the subject id / visit / session / date (first present wins), and the other
+# names the dataset config gives, read from the current dataset's ``dataset.json`` each time: the
+# GUI's imports keep adding to it. The old module constants (``_subject_candidates()``...) still
+# resolve, through ``__getattr__`` at the end of this module.
+def _subject_candidates() -> list[str]:
+    return list(_dataset_config().subject_columns)
+
+
+def _visit_candidates() -> list[str]:
+    return list(_dataset_config().visit_columns)
+
+
+def _session_candidates() -> list[str]:
+    return list(_dataset_config().session_columns)
+
+
+def _date_candidates() -> list[str]:
+    return list(_dataset_config().date_columns)
+
+
+def _default_visit_label() -> str:
+    return _dataset_config().default_visit_label
+
+
+def _local_project_id() -> str:
+    return _dataset_config().local_project_id
 
 
 def _image_measurement_session_id_series(raw: pd.DataFrame) -> pd.Series:
@@ -74,7 +90,7 @@ def _image_measurement_session_id_series(raw: pd.DataFrame) -> pd.Series:
     ``drop_duplicates`` / merges treat rows inconsistently after Parquet round-trips, which
     shows up as duplicated subjects. Missing or blank session is stored as ``""``.
     """
-    column = _first_matching_column(raw, SESSION_CANDIDATES)
+    column = _first_matching_column(raw, _session_candidates())
     if column is None:
         return pd.Series([""] * len(raw), dtype="string")
     return raw[column].astype("string").fillna("").str.strip().astype("string")
@@ -111,75 +127,10 @@ def _timeseries_wide_frame_columns(all_columns: list, *, reserved: set[str]) -> 
         if _column_name_is_timeseries_frame_index(column):
             out.append(column)
     return out
-ID_NAMESPACE_EXACT = {
-    "patient_id",
-    "patientid",
-    "subject",
-    "subject_id",
-    "subject_uid",
-    "id",
-    "pesa_id",
-    "session",
-    "session_id",
-    "session_uid",
-    "visit",
-    "visit_id",
-    "seqn",
-    "mri_id",
-    "mr_id",
-    "mrid",
-    "medrecon_id",
-    "fert_id",
-    "psicosocial_id",
-    "codigoimagen",
-    "codigoimagen_x",
-    "codi_sub",
-    "pesa",
-    "sex",
-    "birth_date",
-    "fechanacimiento",
-}
-LOCAL_PROJECT_ID = "local_db"
-VISIT_PLAQUE = "3"
-VISIT_PESA_BRAIN = "4"
-VISIT_IA_PET_V5 = "5"
-DEFAULT_VISIT_LABEL = VISIT_PESA_BRAIN
-PLAQUE_SOURCE_FILENAME = "PESABrain_Echography_CarotidePlaque_20260216.xlsx"
 ID_SOURCE_PESABRAIN_EXCEL = "pesabrain_excel"
 ID_SOURCE_XNAT = "xnat"
 ID_SOURCE_DERIVED = "derived"
 
-CLINICAL_METADATA_COLUMNS = {
-    "age_at_mri",
-    "sex",
-    "weight",
-    "height",
-    "bmi",
-    "bpxsym",
-    "bpxdim",
-    "bpxpls",
-    "tas",
-    "tad",
-    "pp",
-    "hematocrit",
-    "psqto000",
-    "lbxhdd",
-    "lbdldl",
-    "lbxtc",
-    "score2",
-    "pedframi10",
-    "pedframi30",
-    "visit",
-    "tacsctot",
-    "tacsctot_group",
-    "total_plaque_vol",
-    "left_carotid_plaque_vol",
-    "right_carotid_plaque_vol",
-    "total_femoral_plaque_vol",
-    "total_carotid_plaque_vol",
-    "apoe",
-    "age_c",
-}
 
 
 @dataclass(frozen=True)
@@ -198,102 +149,24 @@ class SourceSpec:
     default_pipeline_id: str | None = None
 
 
-PESABRAIN_DB_SPECS: dict[str, list[SourceSpec]] = {
-    "PESABrain_All_IDs.xlsx": [
-        SourceSpec("PESABrain_All_IDs.xlsx", "Sheet1", "subject_ids", "metadata", "wide", cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="All"),
-    ],
-    "PESABrain_All_4DFlow_IDs.xlsx": [
-        SourceSpec("PESABrain_All_4DFlow_IDs.xlsx", "Sheet1", "subject_ids", "metadata", "wide", cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="4DFlow-Processed"),
-    ],
-    "PESABrain_SubjectCatalog_AllXNAT_20260216.xlsx": [
-        SourceSpec("PESABrain_SubjectCatalog_AllXNAT_20260216.xlsx", "Datos", "subject_catalog", "metadata", "wide", cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="All"),
-    ],
-    "PESABrain_Clinical_20260216.xlsx": [
-        SourceSpec("PESABrain_Clinical_20260216.xlsx", "Sheet1", "clinical_wide", "clinical", "wide", cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="All"),
-    ],
-    "PESABrain_Clinical_AllXNAT_20260216.xlsx": [
-        SourceSpec("PESABrain_Clinical_AllXNAT_20260216.xlsx", "Datos", "clinical_wide", "clinical", "wide", cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="All"),
-    ],
-    "PESABrain_APOE_20260318.xlsx": [
-        SourceSpec("PESABrain_APOE_20260318.xlsx", "Sheet1", "clinical_wide", "clinical", "wide", cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="All"),
-    ],
-    "PESABrain_TAC_20260318.xlsx": [
-        SourceSpec("PESABrain_TAC_20260318.xlsx", "Sheet1", "clinical_wide", "clinical", "wide", cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="All"),
-    ],
-    "PESABrain_Echography_CarotidePlaque_20260216.xlsx": [
-        SourceSpec(
-            "PESABrain_Echography_CarotidePlaque_20260216.xlsx",
-            "Sheet1",
-            "clinical_wide",
-            "clinical",
-            "wide",
-            cohort_id="PESA-Brain",
-            default_visit_label=VISIT_PLAQUE,
-            batch_id="All",
-        ),
-    ],
-    "PESABrain_4DFlow_LocalizedPI_20260216.xlsx": [
-        SourceSpec("PESABrain_4DFlow_LocalizedPI_20260216.xlsx", "PESABrain_AnalysisDB_Batch1", "image_wide", "image", "wide", modality="4dflow", default_pipeline_id='4dflow_v1', cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="4DFlow-Processed"),
-    ],
-    "PESABrain_4DFlow_LocalizedTimeAvgFlow_20260216.xlsx": [
-        SourceSpec("PESABrain_4DFlow_LocalizedTimeAvgFlow_20260216.xlsx", "PESABrain_AnalysisDB_Batch1", "image_wide", "image", "wide", modality="4dflow", default_pipeline_id='4dflow_v1', cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="4DFlow-Processed"),
-    ],
-    "PESABrain_4DFlow_LocalizedTimeseriesFlow_Wide_20260216.xlsx": [
-        SourceSpec("PESABrain_4DFlow_LocalizedTimeseriesFlow_Wide_20260216.xlsx", "Datos", "image_timeseries_wide", "image", "wide", modality="4dflow", default_pipeline_id='4dflow_v1', cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="4DFlow-Processed"),
-    ],
-    "PESABrain_4DFlowv2_LocalizedPI_202602410.xlsx": [
-        SourceSpec("PESABrain_4DFlowv2_LocalizedPI_202602410.xlsx", "Sheet1", "image_wide", "image", "wide", modality="4dflow", default_pipeline_id='4dflow_v2', cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="4DFlow-Processed"),
-    ],
-    "PESABrain_4DFlowv2_LocalizedTimeAvgFlow_202602410.xlsx": [
-        SourceSpec("PESABrain_4DFlowv2_LocalizedTimeAvgFlow_202602410.xlsx", "Sheet1", "image_wide", "image", "wide", modality="4dflow", default_pipeline_id='4dflow_v2', cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="4DFlow-Processed"),
-    ],
-    "PESABrain_4DFlowv2_LocalizedTimeseriesFlow_Wide_202602410.xlsx": [
-        SourceSpec("PESABrain_4DFlowv2_LocalizedTimeseriesFlow_Wide_202602410.xlsx", "Sheet1", "image_timeseries_wide", "image", "wide", modality="4dflow", default_pipeline_id='4dflow_v2', cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="4DFlow-Processed"),
-    ],
-    "PESABrain_ASLPerfusion_ThrMeanCBF_20260216.xlsx": [
-        SourceSpec("PESABrain_ASLPerfusion_ThrMeanCBF_20260216.xlsx", "Sheet1", "image_wide", "image", "wide", modality="asl", cohort_id="PESA-Brain", default_pipeline_id='asl_v1', default_visit_label=DEFAULT_VISIT_LABEL, batch_id="All"),
-    ],
-    "PESABrain_ASLPerfusion_CovCBF_20260216.xlsx": [
-        SourceSpec("PESABrain_ASLPerfusion_CovCBF_20260216.xlsx", "Sheet1", "image_wide", "image", "wide", modality="asl", cohort_id="PESA-Brain", default_pipeline_id='asl_v1', default_visit_label=DEFAULT_VISIT_LABEL, batch_id="All"),
-    ],
-    "PESABrain_ASLPerfusion_VascularAtlas_MeanCBF_20260216.xlsx": [
-        SourceSpec("PESABrain_ASLPerfusion_VascularAtlas_MeanCBF_20260216.xlsx", "Sheet1", "image_wide", "image", "wide", modality="asl", default_pipeline_id='asl_v1', cohort_id="PESA-Brain", default_visit_label=DEFAULT_VISIT_LABEL, batch_id="All"),
-    ],
-    "PESABrain_ASLPerfusion_VascularAtlas_MeanATT_20260216.xlsx": [
-        SourceSpec(
-            "PESABrain_ASLPerfusion_VascularAtlas_MeanATT_20260216.xlsx",
-            "Sheet1",
-            "image_wide",
-            "image",
-            "wide",
-            modality="asl",
-            default_pipeline_id="asl_v1",
-            cohort_id="PESA-Brain",
-            default_visit_label=DEFAULT_VISIT_LABEL,
-            batch_id="All",
-        ),
-    ],
-    "PESABrain_ASLPerfusion_VascularAtlas_MedianATT_20260216.xlsx": [
-        SourceSpec(
-            "PESABrain_ASLPerfusion_VascularAtlas_MedianATT_20260216.xlsx",
-            "Sheet1",
-            "image_wide",
-            "image",
-            "wide",
-            modality="asl",
-            default_pipeline_id="asl_v1",
-            cohort_id="PESA-Brain",
-            default_visit_label=DEFAULT_VISIT_LABEL,
-            batch_id="All",
-        ),
-    ],
-}
+def _specs_from_config(config: Any) -> dict[str, list[SourceSpec]]:
+    """The dataset config's ``sources`` as :class:`SourceSpec` lists keyed by file name."""
+    return {
+        filename: [SourceSpec(**entry) for entry in entries]
+        for filename, entries in config.specs_by_filename().items()
+    }
+
+
+def _db_specs() -> dict[str, list[SourceSpec]]:
+    """Importable sources by file name: the dataset config's ``sources`` entries the one-shot
+    importer can replay (those naming a ``source_kind``)."""
+    return _specs_from_config(_dataset_config())
 
 
 def list_pesabrain_sources() -> list[dict[str, Any]]:
     """Flatten the ``PESABRAIN_DB_SPECS`` registry into a list of source-metadata dicts, for listing/CLI display."""
     rows: list[dict[str, Any]] = []
-    for filename, specs in sorted(PESABRAIN_DB_SPECS.items()):
+    for filename, specs in sorted(_db_specs().items()):
         for spec in specs:
             rows.append(
                 {
@@ -318,7 +191,10 @@ def _matching_pesabrain_specs(
     source_kind: str | None = None,
 ) -> list[SourceSpec]:
     """Look up registered :class:`SourceSpec` entries for *filename*, optionally filtered by sheet/kind."""
-    matches = list(PESABRAIN_DB_SPECS.get(filename, []))
+    matches = list(_db_specs().get(filename, []))
+    if not matches:
+        # Sources may name a glob (``Clinical_*.xlsx``): a dated export matches without a code change.
+        matches = [SourceSpec(**entry) for entry in _dataset_config().specs_for_file(filename)]
     if sheet is not None:
         matches = [spec for spec in matches if spec.sheet == sheet]
     if source_kind is not None:
@@ -334,11 +210,12 @@ def _default_pesabrain_batch_id() -> str:
 def _is_identifier_column(column: str) -> bool:
     """True when a column name looks like a subject/session identifier (by suffix or known prefix)."""
     normalized = normalize_variable_id(str(column))
-    if normalized in ID_NAMESPACE_EXACT:
+    cfg = _dataset_config()
+    if normalized in {normalize_variable_id(n) for n in cfg.namespace_exact}:
         return True
     if normalized.endswith("_id") or normalized.endswith("_uid"):
         return True
-    if normalized.startswith("codigo") or normalized.startswith("codigoprueba"):
+    if any(normalized.startswith(prefix) for prefix in cfg.identifier_prefixes):
         return True
     return False
 
@@ -347,13 +224,13 @@ def _measurement_skip_columns(raw: pd.DataFrame, *, domain: str) -> set[Any]:
     """Columns to exclude when melting wide measurement sheets into long form."""
     skip: set[Any] = {
         "subject_uid",
-        _first_matching_column(raw, SUBJECT_UID_CANDIDATES),
-        _first_matching_column(raw, SESSION_CANDIDATES),
-        _first_matching_column(raw, VISIT_CANDIDATES),
-        _first_matching_column(raw, DATE_CANDIDATES),
+        _first_matching_column(raw, _subject_candidates()),
+        _first_matching_column(raw, _session_candidates()),
+        _first_matching_column(raw, _visit_candidates()),
+        _first_matching_column(raw, _date_candidates()),
     }
     if domain == "image":
-        skip |= CLINICAL_METADATA_COLUMNS
+        skip |= set(_dataset_config().clinical_metadata_columns)
     for column in raw.columns:
         col_str = str(column)
         if col_str.startswith("Unnamed:"):
@@ -492,18 +369,56 @@ def _series_value_payload(series: pd.Series) -> tuple[pd.Series, pd.Series, str]
     )
 
 
-def ensure_subject_uid(df: pd.DataFrame, *, candidates: list[str] | None = None) -> pd.DataFrame:
+def ensure_subject_uid(df: pd.DataFrame, *, candidates: list[str] | None = None, repo: Any = None) -> pd.DataFrame:
     """Ensure *df* has a ``subject_uid`` column: reuse it if present, else derive it from a matching id column,
     else synthesize row-index placeholder ids.
+
+    With *repo*, an id column is resolved through the dataset's identifiers
+    (:class:`~nvitk.db.subjects.SubjectIndex`): a sheet keyed by the MRI id or a patient code lands on
+    the subjects those ids belong to. Ids the dataset does not know keep their own value (a new subject).
     """
     out = df.copy()
     if "subject_uid" in out.columns:
         out["subject_uid"] = out["subject_uid"].astype("string")
         return out
 
-    subject_column = _first_matching_column(out, candidates or SUBJECT_UID_CANDIDATES)
+    subject_column = _first_matching_column(out, candidates or _subject_candidates())
     if subject_column is not None:
-        out["subject_uid"] = out[subject_column].astype("string")
+        raw = out[subject_column].astype("string")
+        out["subject_uid"] = raw
+        if repo is not None:
+            try:
+                from nvitk.db.subjects import SubjectIndex
+
+                index = SubjectIndex.load(repo)
+                if index.n_subjects:
+                    resolved = index.resolve(raw, "auto", column=str(subject_column)).uids
+                    out["subject_uid"] = resolved.fillna(raw).astype("string")
+            except Exception:  # noqa: BLE001 (a dataset without id tables: the ids as they are)
+                pass
+    elif repo is not None:
+        # No column the configuration names: an identifier column whose values the dataset knows
+        # (a sheet keyed by the MRI id, say) names the subjects.
+        try:
+            from nvitk.db.subjects import SubjectIndex
+
+            index = SubjectIndex.load(repo)
+            best, best_n = None, 0
+            if index.n_subjects:
+                for column in out.columns:
+                    if not _is_identifier_column(str(column)):
+                        continue
+                    n = index.resolve(out[column].astype("string"), "auto", column=str(column)).n_matched
+                    if n > best_n:
+                        best, best_n = column, n
+            if best is not None:
+                raw = out[best].astype("string")
+                resolved = index.resolve(raw, "auto", column=str(best)).uids
+                out["subject_uid"] = resolved.fillna(raw).astype("string")
+                return out
+        except Exception:  # noqa: BLE001
+            pass
+        out["subject_uid"] = pd.Series([f"row_{index:06d}" for index in range(len(out))], dtype="string")
     else:
         out["subject_uid"] = pd.Series([f"row_{index:06d}" for index in range(len(out))], dtype="string")
     return out
@@ -649,7 +564,7 @@ def import_subject_ids_from_source(
     sheet_name: str = "Sheet1",
 ) -> pd.DataFrame:
     """Load a tabular source and harvest its identifier columns into ``subject_ids``."""
-    raw = ensure_subject_uid(read_tabular_source(source_path, sheet_name=sheet_name))
+    raw = ensure_subject_uid(read_tabular_source(source_path, sheet_name=sheet_name), repo=repo)
     return harvest_subject_ids_from_frame(
         repo,
         raw,
@@ -669,7 +584,7 @@ def import_cohort_membership_from_source(
     sheet_name: str = "Sheet1",
 ) -> pd.DataFrame:
     """Load a tabular source and register every row's subject as a member of *cohort_id*."""
-    raw = ensure_subject_uid(read_tabular_source(source_path, sheet_name=sheet_name))
+    raw = ensure_subject_uid(read_tabular_source(source_path, sheet_name=sheet_name), repo=repo)
     df = pd.DataFrame(
         {
             "cohort_id": cohort_id,
@@ -778,12 +693,12 @@ def harvest_sessions_from_frame(
     default_visit_label: str | None = None,
 ) -> pd.DataFrame:
     """Extract session rows (uid, visit, scanner, acquisition date) from *raw* and upsert into ``sessions``."""
-    session_column = _first_matching_column(raw, SESSION_CANDIDATES)
+    session_column = _first_matching_column(raw, _session_candidates())
     if session_column is None:
         return pd.DataFrame()
 
-    date_column = _first_matching_column(raw, DATE_CANDIDATES)
-    visit_column = _first_matching_column(raw, VISIT_CANDIDATES)
+    date_column = _first_matching_column(raw, _date_candidates())
+    visit_column = _first_matching_column(raw, _visit_candidates())
     scanner_column = _first_matching_column(raw, ["scanner"])
     scans_column = _first_matching_column(raw, ["scans"])
 
@@ -801,7 +716,7 @@ def harvest_sessions_from_frame(
         {
             "session_uid": session_uids,
             "subject_uid": subject_uids,
-            "project_id": LOCAL_PROJECT_ID,
+            "project_id": _local_project_id(),
             "experiment_label": session_labels,
             "modality": modality or "mr",
             "visit_label": raw[visit_column].astype("string") if visit_column else pd.Series([default_visit_label if default_visit_label else pd.NA] * len(raw), dtype="string"),
@@ -862,7 +777,7 @@ def _clinical_frame(
         source_file=source_path.name,
         source_sheet=sheet_name,
     )
-    default_visit = default_visit_label if default_visit_label is not None else DEFAULT_VISIT_LABEL
+    default_visit = default_visit_label if default_visit_label is not None else _default_visit_label()
     frame = pd.DataFrame(
         {
             "subject_uid": raw["subject_uid"].astype("string").where(raw["subject_uid"].notna(), pd.NA),
@@ -963,7 +878,7 @@ def _parse_generic_clinical_wide(
     """Import a generic wide clinical sheet: harvest subject ids (and optionally sessions), then melt every
     non-identifier column into ``clinical_measurements`` rows and register their variable-dictionary entries.
     """
-    raw = ensure_subject_uid(raw)
+    raw = ensure_subject_uid(raw, repo=repo)
     harvest_subject_ids_from_frame(repo, raw, source_path=source_path, sheet_name=sheet_name, source_batch_id=source_batch_id)
     if harvest_sessions:
         harvest_sessions_from_frame(
@@ -976,8 +891,8 @@ def _parse_generic_clinical_wide(
             default_visit_label=default_visit_label,
         )
 
-    visit_column = _first_matching_column(raw, VISIT_CANDIDATES)
-    date_column = _first_matching_column(raw, DATE_CANDIDATES)
+    visit_column = _first_matching_column(raw, _visit_candidates())
+    date_column = _first_matching_column(raw, _date_candidates())
     skip_columns = _measurement_skip_columns(raw, domain="clinical")
     measurements: list[pd.DataFrame] = []
     variables: list[dict[str, Any]] = []
@@ -1039,7 +954,7 @@ def _parse_generic_image_wide(
     """Import a generic wide image sheet: harvest subject ids (and optionally sessions), then melt every
     non-identifier column into ``image_measurements`` rows, mapping each column via :func:`_parse_image_wide_column`.
     """
-    raw = ensure_subject_uid(raw)
+    raw = ensure_subject_uid(raw, repo=repo)
     harvest_subject_ids_from_frame(repo, raw, source_path=source_path, sheet_name=sheet_name, source_batch_id=source_batch_id)
     if harvest_sessions:
         harvest_sessions_from_frame(
@@ -1051,8 +966,8 @@ def _parse_generic_image_wide(
             modality=modality,
         )
 
-    session_column = _first_matching_column(raw, SESSION_CANDIDATES)
-    date_column = _first_matching_column(raw, DATE_CANDIDATES)
+    session_column = _first_matching_column(raw, _session_candidates())
+    date_column = _first_matching_column(raw, _date_candidates())
     skip_columns = _measurement_skip_columns(raw, domain="image")
     measurements: list[pd.DataFrame] = []
     variables: list[dict[str, Any]] = []
@@ -1116,13 +1031,13 @@ def _parse_image_timeseries_long(
     modality: str,
 ) -> pd.DataFrame:
     """Import a long-form per-frame timeseries sheet (one row per subject×vessel×frame) into ``image_measurements``."""
-    raw = ensure_subject_uid(raw)
+    raw = ensure_subject_uid(raw, repo=repo)
     harvest_subject_ids_from_frame(repo, raw, source_path=source_path, sheet_name=sheet_name, source_batch_id=source_batch_id)
 
     frame_index = pd.to_numeric(raw.get("frame"), errors="coerce").astype("Int64")
     region_label = raw.get("vessel", pd.Series([pd.NA] * len(raw), dtype="string")).astype("string")
     region_id = raw.get("vessel_code", region_label).astype("string").map(_region_id)
-    date_column = _first_matching_column(raw, DATE_CANDIDATES)
+    date_column = _first_matching_column(raw, _date_candidates())
 
     measurements: list[pd.DataFrame] = []
     variables: list[dict[str, Any]] = []
@@ -1198,7 +1113,7 @@ def _parse_image_timeseries_wide(
     pipeline_id: str | None = None,
 ) -> pd.DataFrame:
     """Import a wide per-frame timeseries sheet (one column per frame index) into ``image_measurements``, melting frame columns to rows."""
-    raw = ensure_subject_uid(raw)
+    raw = ensure_subject_uid(raw, repo=repo)
     harvest_subject_ids_from_frame(repo, raw, source_path=source_path, sheet_name=sheet_name, source_batch_id=source_batch_id)
 
     wide = raw.copy()
@@ -1503,11 +1418,11 @@ def normalize_measurement_visit_ids(repo: DataRepo) -> None:
         if not clinical.empty and "visit_id" in clinical.columns:
             clinical = clinical.copy()
             if "source_file" in clinical.columns:
-                plaque = clinical["source_file"].astype("string") == PLAQUE_SOURCE_FILENAME
-                clinical.loc[plaque, "visit_id"] = VISIT_PLAQUE
-                clinical.loc[~plaque, "visit_id"] = VISIT_PESA_BRAIN
+                plaque = clinical["source_file"].astype("string") == _dataset_config().plaque_source_filename
+                clinical.loc[plaque, "visit_id"] = __getattr__("VISIT_PLAQUE")
+                clinical.loc[~plaque, "visit_id"] = __getattr__("VISIT_PESA_BRAIN")
             else:
-                clinical["visit_id"] = VISIT_PESA_BRAIN
+                clinical["visit_id"] = __getattr__("VISIT_PESA_BRAIN")
             repo.write_table(
                 "clinical_measurements",
                 clinical,
@@ -1517,7 +1432,7 @@ def normalize_measurement_visit_ids(repo: DataRepo) -> None:
         cognitive = repo.get("cognitive_measurements", cohort_id=False)
         if not cognitive.empty and "visit_id" in cognitive.columns:
             cognitive = cognitive.copy()
-            cognitive["visit_id"] = VISIT_PESA_BRAIN
+            cognitive["visit_id"] = __getattr__("VISIT_PESA_BRAIN")
             repo.write_table(
                 "cognitive_measurements",
                 cognitive,
@@ -1534,7 +1449,7 @@ def prune_redundant_local_sessions(repo: DataRepo) -> pd.DataFrame:
         return sessions
 
     has_canonical = (
-        sessions[sessions["project_id"].astype("string") != LOCAL_PROJECT_ID]["subject_uid"]
+        sessions[sessions["project_id"].astype("string") != _local_project_id()]["subject_uid"]
         .dropna()
         .astype("string")
         .unique()
@@ -1543,7 +1458,7 @@ def prune_redundant_local_sessions(repo: DataRepo) -> pd.DataFrame:
         return sessions
 
     canonical_set = set(has_canonical)
-    is_local = sessions["project_id"].astype("string") == LOCAL_PROJECT_ID
+    is_local = sessions["project_id"].astype("string") == _local_project_id()
     is_redundant = sessions["subject_uid"].astype("string").isin(canonical_set)
     pruned = sessions.loc[~(is_local & is_redundant)].copy()
     repo.write_table("sessions", pruned, provenance={"importer": "prune_redundant_local_sessions"})
@@ -1656,7 +1571,7 @@ def import_source_spec(
             sheet_name=spec.sheet,
         )
     if spec.source_kind == "subject_catalog":
-        raw = ensure_subject_uid(raw, candidates=["subject", "patient_id", "codigoimagen"])
+        raw = ensure_subject_uid(raw, candidates=["subject", "patient_id", "codigoimagen"], repo=repo)
         harvest_subject_ids_from_frame(repo, raw, source_path=source_path, sheet_name=spec.sheet, source_batch_id=source_batch_id)
         return harvest_sessions_from_frame(
             repo,
@@ -1665,7 +1580,7 @@ def import_source_spec(
             sheet_name=spec.sheet,
             source_batch_id=source_batch_id,
             modality="mr",
-            default_visit_label=spec.default_visit_label or DEFAULT_VISIT_LABEL,
+            default_visit_label=spec.default_visit_label or _default_visit_label(),
         )
     if spec.source_kind == "clinical_wide":
         return _parse_generic_clinical_wide(
@@ -1712,7 +1627,7 @@ def import_pesabrain_db_directory(
     cohort_uids: set[str] = set()
 
     for source_path in list_excel_sources(base):
-        specs = PESABRAIN_DB_SPECS.get(source_path.name, [])
+        specs = _db_specs().get(source_path.name, [])
         matched_sheets = {spec.sheet for spec in specs}
         try:
             workbook = pd.ExcelFile(source_path)
@@ -1880,3 +1795,28 @@ def main(dataset_root: Path, db_base_path: Path, build_sqlite_index: bool, pipel
 
 if __name__ == "__main__":
     main()
+
+
+_LIVE_NAMES = {
+    "SUBJECT_UID_CANDIDATES": _subject_candidates,
+    "VISIT_CANDIDATES": _visit_candidates,
+    "SESSION_CANDIDATES": _session_candidates,
+    "DATE_CANDIDATES": _date_candidates,
+    "DEFAULT_VISIT_LABEL": _default_visit_label,
+    "LOCAL_PROJECT_ID": _local_project_id,
+    "ID_NAMESPACE_EXACT": lambda: set(_dataset_config().namespace_exact),
+    "ID_PREFIXES": lambda: tuple(_dataset_config().identifier_prefixes),
+    "CLINICAL_METADATA_COLUMNS": lambda: set(_dataset_config().clinical_metadata_columns),
+    "PLAQUE_SOURCE_FILENAME": lambda: _dataset_config().plaque_source_filename,
+    "VISIT_PLAQUE": lambda: _dataset_config().visits.get("plaque", "3"),
+    "VISIT_PESA_BRAIN": lambda: _dataset_config().visits.get("pesa_brain", _dataset_config().default_visit_label),
+    "VISIT_IA_PET_V5": lambda: _dataset_config().visits.get("ia_pet_v5", "5"),
+    "PESABRAIN_DB_SPECS": _db_specs,
+}
+
+
+def __getattr__(name: str) -> Any:
+    """The module constants older code imports, read from the current dataset's config on access."""
+    if name in _LIVE_NAMES:
+        return _LIVE_NAMES[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -30,7 +30,7 @@ from nvitk.core.logger import Logger
 log = Logger()
 
 from .importers import upsert_cohort_membership_for_subjects
-from .repo import DEFAULT_COHORT_ID, DataRepo
+from .repo import DataRepo
 from .storage import utc_now_iso
 from .xnat_config import XnatConnectionConfig, load_xnat_profile, resolve_xnat_connection
 
@@ -230,106 +230,19 @@ def infer_flow_orientation(description: str) -> str:
 
 def classify_scan(series_description: str | None, quality: str | None = None) -> dict[str, Any] | None:
     """Classify a scan by its *series_description* (and optional QC *quality*) into a
-    ``{modality, orientation, sequence, ...}`` dict, matching BrainVIEW/VWI_BB, TOF/MRA, 4D-flow, resting-
-    state fMRI, carotid QF, QSM/SWI, and other known sequence patterns in priority order. Returns
-    ``None`` when the description matches nothing, or when *quality* is present and not ``"usable"``
-    (except for the BrainVIEW/VWI_BB case, which is quality-independent)."""
-    description = series_description or ""
-    brainview_variant = parse_brainview_variant(description, quality)
-    if brainview_variant is not None:
-        return {
-            "modality": "mri",
-            "orientation": None,
-            "sequence": "VWI_BB",
-            "variant": brainview_variant,
-        }
+    ``{modality, orientation, sequence, ...}`` dict, with the default classifier of the XNAT rules in
+    force (:mod:`nvitk.db.config.xnat_rules`; out of the box, the PESA-Brain rules: BrainVIEW/VWI_BB,
+    TOF/MRA, 4D-flow, resting-state fMRI, carotid QF, QSM/SWI, FLAIR, T2 HR, T1, in that order).
+    Returns ``None`` when no rule matches, or when *quality* is present and not accepted (BrainVIEW
+    is quality-independent)."""
+    return _xnat_rules().default().classify(series_description, quality)
 
-    if quality is not None and str(quality).lower() != "usable":
-        return None
 
-    if re.search(r"cs3di_mc|tof|mra", description, flags=re.IGNORECASE):
-        return {
-            "modality": "tof",
-            "orientation": None,
-            "sequence": "TOF",
-        }
+def _xnat_rules():
+    """The XNAT rules in force (``xnat_rules.json``, or the packaged default)."""
+    from nvitk.db.config.xnat_rules import load_xnat_rules
 
-    if re.search(r"4d.?q?flow|^\s*(?:AP|RL|FH)\s*$", description, flags=re.IGNORECASE):
-        orientation = infer_flow_orientation(description)
-        sequence = f"4DFLOW_{orientation}" if orientation != "GENERIC" else "4DFLOW_GENERIC"
-        return {
-            "modality": "4dflow",
-            "orientation": orientation,
-            "sequence": sequence,
-        }
-
-    # Additional structural / functional sequences (order: specific before broad)
-
-    if re.search(
-        r"resting\s*state|resting-state|\brsfmri\b|\brsf?mri\b|"
-        r"rest\s*fmri|fmri\s*rest|bold.*rest|epi.*rest|task\s*rest|mb\s*epi|multiband.*rest",
-        description,
-        flags=re.IGNORECASE,
-    ):
-        return {
-            "modality": "fmri",
-            "orientation": None,
-            "sequence": "RESTING_STATE_MB",
-        }
-
-    if re.search(r"carotid.*qf|qf.*carotid|carotid_qf|carotid\s*4d", description, flags=re.IGNORECASE):
-        return {
-            "modality": "mra",
-            "orientation": None,
-            "sequence": "CAROTID_QF",
-        }
-
-    if re.search(r"\bqsm\b|quantitative\s*suscept|suscept.*map", description, flags=re.IGNORECASE) and not re.search(
-        r"\bswi\b|susceptibility\s*weighted", description, flags=re.IGNORECASE
-    ):
-        return {
-            "modality": "qsm",
-            "orientation": None,
-            "sequence": "QSM",
-        }
-
-    if re.search(r"\bswi\b|swi\s*/\s*qsm|susceptibility\s*weighted", description, flags=re.IGNORECASE):
-        return {
-            "modality": "swi",
-            "orientation": None,
-            "sequence": "SWI_QSM",
-        }
-
-    if re.search(r"3d.*flair|flair.*3d|space.*flair|\bflair\b.*\b3d\b", description, flags=re.IGNORECASE):
-        return {
-            "modality": "flair",
-            "orientation": None,
-            "sequence": "3D_FLAIR",
-        }
-
-    if re.search(
-        r"3d.*t2.*(?:hr|high\s*res)|t2.*(?:hr|high\s*res).*(?:3d|space)|\bt2\s*space\b|space\s*t2",
-        description,
-        flags=re.IGNORECASE,
-    ):
-        return {
-            "modality": "t2",
-            "orientation": None,
-            "sequence": "3D_T2_HR",
-        }
-
-    if re.search(
-        r"\b3d\s*t1\b|\bt1\b.*\b3d\b|\bmprage\b|mp[_\s-]?rage|t1_mpr|t1\s*mprage|t1w?\s*3d",
-        description,
-        flags=re.IGNORECASE,
-    ):
-        return {
-            "modality": "t1",
-            "orientation": None,
-            "sequence": "3D_T1",
-        }
-
-    return None
+    return load_xnat_rules()
 
 
 def resolve_xnat_scan_from_scan_row(session: Any, row: Mapping[str, Any]) -> Any:
@@ -390,66 +303,14 @@ def resolve_xnat_scan_from_scan_row(session: Any, row: Mapping[str, Any]) -> Any
 
 
 def xnat_sequence_to_asset_slot(sequence_label: str) -> str:
-    """Map XNAT sequence labels (see :func:`classify_scan`) to canonical ``asset_slot`` names."""
-    key = str(sequence_label).strip().upper().replace("-", "_")
-    mapping = {
-        "TOF": "tof",
-        "4DFLOW_AP": "4dflow_ap",
-        "4DFLOW_FH": "4dflow_fh",
-        "4DFLOW_RL": "4dflow_rl",
-        "4DFLOW_GENERIC": "4dflow",
-        "3D_T1": "t1_3d",
-        "3D_T2_HR": "t2_hr_3d",
-        "3D_FLAIR": "flair_3d",
-        "SWI_QSM": "swi",
-        "QSM": "qsm",
-        "CAROTID_QF": "carotid_qf",
-        "RESTING_STATE_MB": "resting_state_mb",
-        "VWI_BB": "vwi_bb",
-        "DIXON_HEAD": "dixon_head",
-        "DIXON_THORAX": "dixon_thorax",
-        "DIXON_LEGS": "dixon_legs",
-        "CT": "ct",
-        "PET": "pet",
-    }
-    if key in mapping:
-        return mapping[key]
-    return re.sub(r"[^0-9a-z]+", "_", key.lower()).strip("_") or "unknown"
-
-
-_ASSET_SLOT_LABELS: dict[str, str] = {
-    "tof": "TOF",
-    "4dflow_ap": "4DFLOW AP",
-    "4dflow_fh": "4DFLOW FH",
-    "4dflow_rl": "4DFLOW RL",
-    "4dflow": "4DFLOW",
-    "t1_3d": "3D T1",
-    "t2_hr_3d": "3D T2 HR",
-    "flair_3d": "3D FLAIR",
-    "swi": "SWI/QSM",
-    "qsm": "QSM",
-    "carotid_qf": "Carotid QF",
-    "resting_state_mb": "Resting state MB",
-    "vwi_bb": "VWI BB",
-    "dixon_head": "DIXON HEAD",
-    "dixon_thorax": "DIXON THORAX",
-    "dixon_legs": "DIXON LEGS",
-    "ct": "CT",
-    "pet": "PET",
-    "pipeline_eicab": "eICAB results",
-    "pipeline_qvtpy": "QVTPy results",
-    "pipeline_4dflows": "4DFlows results",
-}
+    """Map XNAT sequence labels (see :func:`classify_scan`) to canonical ``asset_slot`` names (the
+    rules' ``asset_slots`` table; unregistered labels are slugified)."""
+    return _xnat_rules().asset_slot(sequence_label)
 
 
 def asset_slot_display_label(asset_slot: str) -> str:
     """Human-readable label for catalog ``asset_slot`` keys."""
-    key = str(asset_slot).strip().lower()
-    if not key:
-        return "?"
-    if key in _ASSET_SLOT_LABELS:
-        return _ASSET_SLOT_LABELS[key]
-    return key.replace("_", " ").upper()
+    return _xnat_rules().asset_slot_label(asset_slot)
 
 
 def requested_sequence_set(requested: str | Iterable[str] | None) -> set[str]:
@@ -457,17 +318,10 @@ def requested_sequence_set(requested: str | Iterable[str] | None) -> set[str]:
     tokens = parse_requested_sequences(requested)
     if not tokens:
         return set()
+    rules = _xnat_rules()
     normalized: set[str] = set()
     for token in tokens:
-        upper = _normalize_sequence_request_token(token)
-        if upper in {"4DFLOW", "4DFLOW_ALL"}:
-            normalized.update({"4DFLOW_AP", "4DFLOW_RL", "4DFLOW_FH"})
-        elif upper == "TOF":
-            normalized.add("TOF")
-        elif upper in {"VWI_BB", "BRAINVIEW", "VWI", "BLACK_BLOOD"}:
-            normalized.add("VWI_BB")
-        else:
-            normalized.add(upper)
+        normalized.update(rules.expand_sequence(_normalize_sequence_request_token(token)))
     return normalized
 
 
@@ -987,9 +841,9 @@ def _project_subject_pipeline_asset_slots(repo: Any, project_id: str) -> dict[st
     if assets.empty or "asset_slot" not in assets.columns:
         return {}
 
-    from nvitk.db.pipeline_assets import PIPELINE_FILTER_SLOTS
+    from nvitk.db.pipeline_assets import pipeline_filter_slots
 
-    pipeline_slots = set(PIPELINE_FILTER_SLOTS)
+    pipeline_slots = set(pipeline_filter_slots())
     out: dict[str, set[str]] = {}
 
     # Bundle rows keyed by pipeline_* asset_slot.
@@ -1094,13 +948,23 @@ def sync_xnat_project(
             raise ValueError("download_niftis requires download_root or nifti_download_root to be set.")
 
     from .xnat_projects import (
-        classify_experiment_ia_pet_v5,
+        classify_experiment,
         classify_scan_for_project,
         default_sequences_for_project,
         get_xnat_project,
         session_modality_from_classifications,
         visit_label_for_project,
     )
+
+    from collections import Counter
+
+    from nvitk.db.config.xnat_rules import ensure_project, record_series, series_seen
+
+    # A project refreshed for the first time joins the dataset's XNAT rules (default rule set,
+    # cohort named like the project); its series descriptions are recorded below, so the ones no
+    # rule maps yet can be mapped from the GUI before the next refresh.
+    ensure_project(config.project, root=repo.root)
+    series_counts: Counter[str] = Counter()
 
     subject_labels = resolve_subject_labels(
         catalog_path=catalog_path,
@@ -1119,10 +983,20 @@ def sync_xnat_project(
     source_batch_id = source_batch_id or f"xnat_{utc_now_iso().replace(':', '').replace('-', '')}"
 
     subject_rows: list[dict[str, Any]] = []
+    synced_uids: list[str] = []
     session_rows: list[dict[str, Any]] = []
     scan_rows: list[dict[str, Any]] = []
     asset_rows: list[dict[str, Any]] = []
     subject_id_rows: list[dict[str, Any]] = []
+
+    # XNAT labels are one of the subjects' identifiers: a subject the dataset already has (from its
+    # subject registry, another project) keeps its uid; only an unknown label makes a new subject.
+    from .subjects import SubjectIndex, resolve_subject_label
+
+    try:
+        subject_index = SubjectIndex.load(repo)
+    except Exception:  # noqa: BLE001
+        subject_index = SubjectIndex()
 
     with connect_xnat(config) as session:
         project = session.projects[config.project]
@@ -1132,20 +1006,23 @@ def sync_xnat_project(
             if subject_label not in project.subjects:
                 continue
             subject = project.subjects[subject_label]
-            subject_uid = str(_coalesce_attr(subject, "label", "id", "name") or subject_label)
-
-            subject_rows.append(
-                {
-                    "subject_uid": subject_uid,
-                    "primary_patient_id": subject_uid,
-                    "primary_seqn": pd.NA,
-                    "sex": pd.NA,
-                    "birth_date": pd.NaT,
-                    "notes": pd.NA,
-                    "source_batch_id": source_batch_id,
-                    "updated_at": utc_now_iso(),
-                }
-            )
+            xnat_label = str(_coalesce_attr(subject, "label", "id", "name") or subject_label)
+            subject_uid = resolve_subject_label(subject_index, xnat_label, prefer=("xnat_subject",))
+            synced_uids.append(subject_uid)
+            if not subject_index.has_subject(subject_uid):
+                # A new subject; one the dataset has keeps its subjects row (sex, birth date...).
+                subject_rows.append(
+                    {
+                        "subject_uid": subject_uid,
+                        "primary_patient_id": subject_uid,
+                        "primary_seqn": pd.NA,
+                        "sex": pd.NA,
+                        "birth_date": pd.NaT,
+                        "notes": pd.NA,
+                        "source_batch_id": source_batch_id,
+                        "updated_at": utc_now_iso(),
+                    }
+                )
             subject_id_rows.append(
                 {
                     "subject_uid": subject_uid,
@@ -1166,14 +1043,19 @@ def sync_xnat_project(
                 session_uid = f"{config.project}:{experiment_label}"
 
                 scans = list(getattr(experiment, "scans", {}).values())
+                for scan in scans:
+                    description = str(_coalesce_attr(scan, "series_description", "type", "label") or "").strip()
+                    if description:
+                        series_counts[description] += 1
                 classified_scans: list[tuple[Any, str, str, str, dict[str, Any]]] = []
                 try:
                     project_spec = get_xnat_project(config.project)
                 except KeyError:
                     project_spec = None
 
-                if project_spec is not None and project_spec.classifier == "ia_pet_v5":
-                    candidate_items = classify_experiment_ia_pet_v5(
+                if project_spec is not None and project_spec.experiment_level:
+                    candidate_items = classify_experiment(
+                        config.project,
                         scans,
                         experiment_label=experiment_label,
                     )
@@ -1319,7 +1201,9 @@ def sync_xnat_project(
                     )
 
     frames = {
-        "subjects": pd.DataFrame(subject_rows).drop_duplicates(subset=["subject_uid"], keep="last"),
+        "subjects": pd.DataFrame(subject_rows, columns=["subject_uid", "primary_patient_id", "primary_seqn", "sex",
+                                                        "birth_date", "notes", "source_batch_id", "updated_at"]
+                                 ).drop_duplicates(subset=["subject_uid"], keep="last"),
         "subject_ids": pd.DataFrame(subject_id_rows).drop_duplicates(subset=["subject_uid", "id_namespace", "id_value"], keep="last"),
         "sessions": pd.DataFrame(session_rows).drop_duplicates(subset=["session_uid"], keep="last"),
         "scans": pd.DataFrame(scan_rows).drop_duplicates(subset=["scan_uid"], keep="last"),
@@ -1335,8 +1219,12 @@ def sync_xnat_project(
             provenance={"source": "xnat", "project": config.project, "server": config.server},
         )
 
-    cohort_resolved = (cohort_id or "").strip() or DEFAULT_COHORT_ID
-    synced_subjects = sorted({str(r["subject_uid"]) for r in subject_rows if r.get("subject_uid")})
+    try:
+        project_cohort = get_xnat_project(config.project).cohort_id
+    except KeyError:
+        project_cohort = ""
+    cohort_resolved = (cohort_id or "").strip() or project_cohort or config.project
+    synced_subjects = sorted({str(u) for u in synced_uids if u})
     if synced_subjects:
         upsert_cohort_membership_for_subjects(
             repo,
@@ -1345,6 +1233,11 @@ def sync_xnat_project(
             source_batch_id=source_batch_id,
             membership_source="sync_xnat_project",
         )
+
+    if series_counts:
+        record_series(config.project, series_counts, root=repo.root, merge=bool(subject_labels))
+        unmapped = [r for r in series_seen(config.project, root=repo.root) if not r["sequence"]]
+        frames["unmapped series"] = pd.DataFrame(unmapped, columns=["project_id", "series_description", "count", "sequence"])
 
     if build_sqlite_index:
         repo.build_sqlite_index()
@@ -1366,8 +1259,8 @@ def sync_xnat_project(
     "--project",
     type=str,
     default=None,
-    help="XNAT project identifier (overrides config / XNAT_PROJECT). "
-    "Registered: PESA_Brain, IA_PET_V5.",
+    help="XNAT project identifier (overrides the profile's default_project / XNAT_PROJECT). "
+    "A project not yet in the dataset's XNAT rules is added to them.",
 )
 @_click_option("--user", type=str, default=None, help="XNAT username.")
 @_click_option("--password", type=str, default=None, help="XNAT password (prefer env, keyring, or netrc).")
@@ -1447,7 +1340,13 @@ def main(
         skip_existing=skip_existing,
         build_sqlite_index=build_sqlite_index,
     )
+    unmapped = frames.pop("unmapped series", None)
     click.echo(f"Synced tables: {', '.join(name for name, frame in frames.items() if not frame.empty)}")
+    if unmapped is not None and not unmapped.empty:
+        click.echo(f"{len(unmapped)} series description(s) no rule maps yet (map them in the GUI's XNAT scan "
+                   "mapping, or `nvitk-config test-xnat-rules`):")
+        for row in unmapped.head(20).itertuples():
+            click.echo(f"  {row.series_description!r}  ({row.count} scans)")
 
 
 if __name__ == "__main__":

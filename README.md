@@ -92,7 +92,7 @@ confirm they're on `PATH`/the relevant env var. nvitk's CLIs will notify for any
 ## 2. Tool Catalog
  
 Every command below is a registered entry point; run any with `--help`, or browse them
-all interactively with `pyhelp`. All tools are also individually included on the main GUI `nvitk-gui`.
+all interactively with `pyhelp`. All tools are also individually included on the main GUI, `nvitk`.
  
 ### Conversion
  
@@ -142,16 +142,16 @@ defaults in `.nvitk/sge.json`.
 
 > *(To specify json-specific configuration schemas.)*
  
-### Pipelines — PESA-Fat
+### Pipelines — PESA-Health
  
 | Command | Purpose |
 |---|---|
-| `nvitk-pesa-fat` | Batch driver |
-| `nvitk-pesa-fat-ctpet` | CT/PET pipeline |
-| `nvitk-pesa-fat-dixon` | Dixon pipeline |
-| `nvitk-pesa-fat-qc` | QC stage |
-| `nvitk-pesa-fat-qc-portal` | QC review portal |
-| `nvitk-pesa-fat-sync-measurements` | Sync measurements |
+| `nvitk-pesa-health` | Batch driver |
+| `nvitk-pesa-health-ctpet` | CT/PET pipeline |
+| `nvitk-pesa-health-dixon` | Dixon pipeline |
+| `nvitk-pesa-health-qc` | QC stage |
+| `nvitk-pesa-health-qc-portal` | QC review portal |
+| `nvitk-pesa-health-sync-measurements` | Sync measurements |
  
 ### Pipelines — PESA-Brain (qvtpy)
  
@@ -172,8 +172,8 @@ defaults in `.nvitk/sge.json`.
  
 | Command | Purpose |
 |---|---|
-| `nvitk-gui` | Napari workbench — Tool catalog dock (imaging | mesh), pipeline export, ... |
-| `nvitk-statsmodels` | Statistical modeling workbench — Python and R models |
+| `nvitk` (alias `nvitk-gui`) | Napari workbench — Tool catalog dock (imaging | mesh), pipeline export, ... |
+| `nvitk-statsmodels` | Statistical modeling workbench as a standalone window (deprecated: use `nvitk` → Analysis → Statistical models) |
  
 ### General
  

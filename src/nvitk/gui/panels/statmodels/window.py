@@ -27,6 +27,7 @@ from __future__ import annotations
 
 # Dependencies
 import json
+import re
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -170,15 +171,19 @@ from nvitk.stats import (
 from nvitk.db.importers import read_tabular_source, tabular_sheet_names
 from nvitk.stats.frame_ops import (
     COLUMN_TYPES,
+    IDENTIFIER_RE,
     DerivedColumn,
     FilterRule,
+    apply_column_renames,
     apply_column_types,
     apply_derived_columns,
     apply_reference_levels,
     apply_filter_rules,
     default_derived_name,
+    derived_column_references,
     ensure_unique_columns,
     filtered_columns,
+    rename_derived_references,
 )
 from nvitk.stats.mediation import (
     MediationSpec,
@@ -202,6 +207,8 @@ from nvitk.stats.voxelwise_map import (
 )
 
 from .constants import (
+    ANALYSIS_ASSOC_PANEL,
+    ANALYSIS_BAYES,
     MAX_CATEGORICAL_LEVELS,
     ANALYSIS_FORMULA_KINDS,
     ANALYSIS_PANEL_KINDS,
@@ -285,6 +292,16 @@ def _scrollable(widget: QWidget) -> QScrollArea:
 _MMRM_PLOTS: tuple[tuple[str, str], ...] = (
     ("Least-squares means", "emmeans"),
     ("Correlation between levels", "correlation"),
+)
+
+#: The Bayesian model's figures ("" is the default: the posterior prediction against x).
+_BAYES_PLOTS: tuple[tuple[str, str], ...] = (
+    ("Posterior prediction vs x", ""),
+    ("Posterior forest (credible intervals)", "forest"),
+    ("Trace plots (convergence)", "trace"),
+    ("Posterior densities", "density"),
+    ("Group effects (caterpillar)", "caterpillar"),
+    ("Posterior predictive check", "ppc"),
 )
 
 _SEM_PLOTS: tuple[tuple[str, str], ...] = (
@@ -479,6 +496,9 @@ class StatmodelsWindow(QMainWindow):
         # Treatment reference per factor. Both patsy and R contrast against a factor's first level,
         # so this is applied by reordering categories rather than by rewriting the formula.
         self._reference_levels: dict[str, str] = {}
+        # Column renames, ``{name in the data: name in the frame}``. Applied to the loaded frame and
+        # again after a reshape, since a column a melt creates (``pwv``) can be renamed too.
+        self._column_renames: dict[str, str] = {}
 
         # result state
         self._last_result = None
@@ -486,6 +506,13 @@ class StatmodelsWindow(QMainWindow):
         self._last_fit_meta: dict[str, Any] | None = None
         self._last_outcome: str | None = None
         self._mediation_bundle: dict[str, Any] | None = None
+        # Association panel result ({"spec", "results", "note"}) and the run in flight.
+        self._panel_bundle: dict[str, Any] | None = None
+        self._panel_job: dict[str, Any] | None = None
+        # External tables joined onto the frame by key (frame recipe), and their read cache.
+        self._joined_tables: list[Any] = []
+        self._join_cache: dict[Any, pd.DataFrame] = {}
+        self._join_notes: list[str] = []
         # Group selection restored from a config, applied once the levels are known after a fit.
         self._pending_plot_groups: list[str] | None = None
         # Probing R shells out to Rscript; do it once, lazily.
@@ -517,6 +544,8 @@ class StatmodelsWindow(QMainWindow):
 
         self._plot = PlotPanel()
         self._plot.set_options_widget(self._build_plot_options())
+        # Every figure, whichever plotter drew it, is shown in the session's style.
+        self._plot.style_hook = self._apply_plot_style
         self._plot.set_map_options_widget(self._build_map_options())
         self._mediation_plot = self._plot.kind_combo()
         # Scrolled like the docks: the plot's own control boxes (groups list, axis
@@ -564,7 +593,6 @@ class StatmodelsWindow(QMainWindow):
         )
         self.resizeDocks([self._docks["frame"]], [260], Qt.Vertical)
 
-        self._build_menus()
 
         status = self.statusBar()
         self._status = QLabel(f"Dataset: {self._repo.root}  |  qvtpy pipeline: {QVTPY_PIPELINE_ID}")
@@ -589,6 +617,13 @@ class StatmodelsWindow(QMainWindow):
         # switch finds one if this process has one, and does without if it does not.
         self._btn_theme = theme_toggle_button(parent=self)
         status.addPermanentWidget(self._btn_theme)
+
+        # The workflow rail and the Explore dock (relayout.py), then the View menu, which lists
+        # every dock, Explore included.
+        from .relayout import install_relayout
+
+        install_relayout(self)
+        self._build_menus()
 
         # Snapshot the pristine arrangement for View -> Reset panel layout.
         self._default_dock_state = self.saveState()
@@ -795,6 +830,10 @@ class StatmodelsWindow(QMainWindow):
         self._model_stack.addWidget(self._build_nonlinear_box())
         self._mediation_form = MediationFormPanel()
         self._model_stack.addWidget(self._mediation_form)
+        from .association_panel import PanelFormPanel
+
+        self._panel_form = PanelFormPanel()
+        self._model_stack.addWidget(self._panel_form)
         lay.addWidget(self._model_stack, stretch=1)
         lay.addWidget(self._build_model_actions())
         return panel
@@ -855,7 +894,6 @@ class StatmodelsWindow(QMainWindow):
 
         form = QFormLayout()
         self._formula = QPlainTextEdit(DEFAULT_FORMULA)
-        self._formula.setFixedHeight(80)
         self._formula.setToolTip(
             "Patsy formula. The left-hand side should be a column of the analysis frame — add a "
             "derived column (e.g. log_pi) rather than writing log(pi) here, so the transformed "
@@ -880,6 +918,27 @@ class StatmodelsWindow(QMainWindow):
         for label, key in ROBUST_COV_ITEMS:
             self._robust.addItem(label, key)
         self._robust_label = QLabel("Std. errors")
+        self._robust.setToolTip(
+            "Robust standard errors change the inference, not the coefficients. Cluster-robust "
+            "allows rows sharing a value of the chosen column (a subject's two sides, say) to be "
+            "correlated."
+        )
+        self._cluster_col = QComboBox()
+        self._cluster_col.setToolTip("Rows with the same value form one cluster.")
+        self._robust_row = QWidget()
+        robust_lay = QHBoxLayout(self._robust_row)
+        robust_lay.setContentsMargins(0, 0, 0, 0)
+        robust_lay.addWidget(self._robust, stretch=1)
+        robust_lay.addWidget(self._cluster_col, stretch=1)
+        self._robust.currentIndexChanged.connect(self._sync_cluster_combo)
+        self._standardize = QCheckBox("Standardize — z-score continuous variables (β per SD)")
+        self._standardize.setToolTip(
+            "Z-score every continuous column of the formula on the complete-case rows the model is "
+            "fitted on; binary columns stay 0/1. OLS coefficients become SD of outcome per SD of "
+            "predictor; with a logistic GLM the outcome is left alone and coefficients are log-odds "
+            "per SD. The plot then shows the scaled values."
+        )
+        self._standardize_label = QLabel("Scale")
 
         self._groups_label = QLabel("groups")
         self._re_label = QLabel("re_formula")
@@ -890,6 +949,9 @@ class StatmodelsWindow(QMainWindow):
         for label, key in LME4_FAMILY_ITEMS:
             self._lme4_family.addItem(label, key)
         self._lme4_family_label = QLabel("Family")
+        # The odds / rate-ratio forest depends on the family: refresh the figure list with it.
+        self._glm_family.currentIndexChanged.connect(lambda *_: self._sync_analysis_type())
+        self._lme4_family.currentIndexChanged.connect(lambda *_: self._sync_analysis_type())
         self._lme4_reml = QCheckBox("REML")
         self._lme4_reml.setChecked(True)
         self._lme4_reml.setToolTip(
@@ -937,7 +999,9 @@ class StatmodelsWindow(QMainWindow):
         )
         self._lmrob_setting_label = QLabel("Preset")
 
-        form.addRow("Formula", self._formula)
+        from nvitk.gui.core.widgets import resizable  # drag the handle under it to resize
+
+        form.addRow("Formula", resizable(self._formula, height=80, pref_key="statmodels.formula"))
         form.addRow(self._groups_label, self._groups)
         form.addRow(self._re_label, self._re_formula)
         form.addRow(self._vc_label, self._vc_formula)
@@ -946,6 +1010,55 @@ class StatmodelsWindow(QMainWindow):
         form.addRow(self._lme4_family_label, self._lme4_family)
         form.addRow(self._lme4_reml_label, self._lme4_reml)
         form.addRow(self._mmrm_method_label, self._mmrm_method)
+        # Bayesian hierarchical model only: how long to sample, and how wide the priors are.
+        from qtpy.QtWidgets import QSpinBox
+
+        self._bayes_chains = QSpinBox()
+        self._bayes_chains.setRange(1, 16)
+        self._bayes_chains.setValue(4)
+        self._bayes_chains.setToolTip("Independent chains: their agreement (R-hat) is the convergence check; keep 4.")
+        self._bayes_draws = QSpinBox()
+        self._bayes_draws.setRange(100, 50000)
+        self._bayes_draws.setSingleStep(500)
+        self._bayes_draws.setValue(1000)
+        self._bayes_draws.setToolTip("Draws kept per chain after warm-up (posterior sample size = chains × draws).")
+        self._bayes_warmup = QSpinBox()
+        self._bayes_warmup.setRange(50, 50000)
+        self._bayes_warmup.setSingleStep(500)
+        self._bayes_warmup.setValue(1000)
+        self._bayes_warmup.setToolTip("Iterations discarded at the start of each chain while it finds the posterior.")
+        sampling = QWidget()
+        sampling_lay = QHBoxLayout(sampling)
+        sampling_lay.setContentsMargins(0, 0, 0, 0)
+        for text, widget in (("chains", self._bayes_chains), ("draws", self._bayes_draws), ("warm-up", self._bayes_warmup)):
+            sampling_lay.addWidget(QLabel(text))
+            sampling_lay.addWidget(widget)
+        sampling_lay.addStretch(1)
+        self._bayes_sampling = sampling
+        self._bayes_sampling_label = QLabel("Sampling")
+        form.addRow(self._bayes_sampling_label, sampling)
+        self._bayes_prior = QDoubleSpinBox()
+        self._bayes_prior.setRange(0.1, 50.0)
+        self._bayes_prior.setSingleStep(0.5)
+        self._bayes_prior.setValue(2.5)
+        self._bayes_prior.setToolTip(
+            "Width of the coefficients' priors, in SD(outcome) per SD(predictor): 2.5 lets an effect move the "
+            "outcome by a few standard deviations (weakly informative, rstanarm's default); larger is vaguer.")
+        self._bayes_seed = QSpinBox()
+        self._bayes_seed.setRange(0, 2_000_000_000)
+        self._bayes_seed.setValue(1234)
+        self._bayes_seed.setToolTip("Random seed: the same seed reproduces the same draws.")
+        priors = QWidget()
+        priors_lay = QHBoxLayout(priors)
+        priors_lay.setContentsMargins(0, 0, 0, 0)
+        priors_lay.addWidget(QLabel("prior scale"))
+        priors_lay.addWidget(self._bayes_prior)
+        priors_lay.addWidget(QLabel("seed"))
+        priors_lay.addWidget(self._bayes_seed)
+        priors_lay.addStretch(1)
+        self._bayes_priors = priors
+        self._bayes_priors_label = QLabel("Priors")
+        form.addRow(self._bayes_priors_label, priors)
         # SEM and MRF only.
         self._sem_backend = QComboBox()
         self._sem_backend.addItem("auto — semopy if present, else lavaan", "")
@@ -1014,7 +1127,8 @@ class StatmodelsWindow(QMainWindow):
         form.addRow(self._lmrob_method_label, self._lmrob_method)
         form.addRow(self._lmrob_psi_label, self._lmrob_psi)
         form.addRow(self._lmrob_setting_label, self._lmrob_setting)
-        form.addRow(self._robust_label, self._robust)
+        form.addRow(self._robust_label, self._robust_row)
+        form.addRow(self._standardize_label, self._standardize)
         box_lay.addLayout(form)
 
         term_row = QHBoxLayout()
@@ -1131,20 +1245,20 @@ class StatmodelsWindow(QMainWindow):
             "noise.\nDisabled when no filter is active — there is nothing to show."
         )
         self._show_filtered.stateChanged.connect(lambda *_: self._on_plot())
-        lay.addWidget(self._show_filtered)
 
         # Matplotlib by default; the interactive backend is opt-in per plot.
-        self._interactive_plot = QCheckBox("Interactive")
+        from nvitk.gui.core.widgets import IconButton
+
+        self._interactive_plot = IconButton("target", checkable=True)
         self._interactive_plot.setToolTip(
             "Render with Plotly instead of Matplotlib: hover a point for its subject and values, "
             "drag to zoom, click a legend entry to hide a series.\n"
             "Matplotlib is the default — it is what the axis-limit sliders act on and what exports "
             "as a publication figure."
         )
-        self._interactive_plot.stateChanged.connect(
+        self._interactive_plot.toggled.connect(
             lambda *_: (self._sync_analysis_type(), self._on_plot())
         )
-        lay.addWidget(self._interactive_plot)
 
         self._plot_display = QComboBox()
         self._plot_display.addItem("Overview", "overview")
@@ -1535,21 +1649,101 @@ class StatmodelsWindow(QMainWindow):
             self._show_signif.toggled.connect(dependent.setVisible)
 
         self._plot_display_label = QLabel("Display")
+        # The plot toolbar: what is drawn (display, x, colour) in line; everything else in
+        # pop-overs grouped by what it changes, as in the rest of nvitk.
+        from nvitk.gui.core.widgets import hint_label, popover_button
+
+        self._plot_display_label = hint_label("Display")
         lay.addWidget(self._plot_display_label)
         lay.addWidget(self._plot_display)
-        lay.addWidget(QLabel("Mode"))
-        lay.addWidget(self._plot_mode)
-        lay.addWidget(QLabel("x"))
+        lay.addWidget(hint_label("x"))
         lay.addWidget(self._plot_x)
+        self._plot_group_label = hint_label("colour by")
         lay.addWidget(self._plot_group_label)
         lay.addWidget(self._plot_group)
-        lay.addWidget(self._include_points)
-        lay.addWidget(self._show_ci)
-        lay.addWidget(self._show_signif)
-        lay.addWidget(self._signif_mode)
-        lay.addWidget(self._signif_basis)
-        lay.addWidget(self._signif_adjust)
+        lay.addWidget(popover_button("plot_scatter", "Data: what the curves are drawn from, raw points, filtered rows",
+                                     self._build_data_popover(), title="Data & points"))
+        lay.addWidget(popover_button("chart", "Statistics: confidence bands, significance brackets, forest plots",
+                                     self._build_stats_popover(), title="Statistics"))
+        lay.addWidget(popover_button("droplet", "Style: palette, text, sizes, grid, legend, export resolution",
+                                     self._build_style_popover(), title="Plot style"))
+        lay.addWidget(self._interactive_plot)
         return widget
+
+    def _popover_page(self) -> tuple[QWidget, QFormLayout]:
+        """A pop-over's content, parented to the window until the pop-over takes it (a parentless
+        widget with children crashes PyQt at exit)."""
+        page = QWidget(self)
+        page.hide()
+        form = QFormLayout(page)
+        form.setContentsMargins(8, 6, 8, 6)
+        form.setVerticalSpacing(4)
+        return page, form
+
+    def _build_data_popover(self) -> QWidget:
+        page, form = self._popover_page()
+        form.addRow("Mode", self._plot_mode)
+        form.addRow("", self._include_points)
+        form.addRow("", self._show_filtered)
+        return page
+
+    def _build_stats_popover(self) -> QWidget:
+        page, form = self._popover_page()
+        form.addRow("", self._show_ci)
+        form.addRow("", self._show_signif)
+        # Unlabelled: the three follow the Signif. toggle (and the bracket mode), and a label row
+        # would stay behind when its control hides.
+        form.addRow("", self._signif_mode)
+        form.addRow("", self._signif_basis)
+        form.addRow("", self._signif_adjust)
+        # Forest plots (the Figure picker's Forest entries): every model's coefficients.
+        self._forest_sort = QComboBox()
+        for label, key in (("model order", "model"), ("by estimate", "effect"), ("by |estimate|", "abs"),
+                           ("by p-value", "p")):
+            self._forest_sort.addItem(label, key)
+        self._forest_sort.setToolTip("Order of the forest plot's rows")
+        self._forest_intercept = QCheckBox("Intercept")
+        self._forest_intercept.setToolTip("Include the intercept (usually on another scale than the effects)")
+        self._forest_values = QCheckBox("Estimates and p beside the rows")
+        self._forest_values.setChecked(True)
+        for widget in (self._forest_sort,):
+            widget.currentIndexChanged.connect(lambda *_: self._on_plot())
+        for widget in (self._forest_intercept, self._forest_values):
+            widget.toggled.connect(lambda *_: self._on_plot())
+        forest_head = QLabel("Forest plots")
+        forest_head.setStyleSheet("font-weight: bold;")
+        form.addRow(forest_head)
+        form.addRow("Sort", self._forest_sort)
+        form.addRow("", self._forest_intercept)
+        form.addRow("", self._forest_values)
+        return page
+
+    def _build_style_popover(self) -> QWidget:
+        from .plot_style import PlotStyle, StyleForm
+
+        self._plot_style = PlotStyle()
+        self._style_form = StyleForm(self._plot_style, self)
+        self._style_form.hide()
+        self._style_form.changed.connect(self._on_style_changed)
+        return self._style_form
+
+    def _apply_plot_style(self, fig: Any) -> None:
+        from .plot_style import apply_dark, apply_style
+
+        style = getattr(self, "_plot_style", None)
+        if style is None:
+            return
+        try:
+            apply_style(fig, style)
+            if style.background == "dark" and hasattr(fig, "savefig"):
+                apply_dark(fig)
+        except Exception as exc:  # noqa: BLE001 (a figure the styler does not understand: as drawn)
+            log.debug("Plot style not applied: %s", exc)
+
+    def _on_style_changed(self, style: Any) -> None:
+        """A new look: redraw the figure under it (every plotter, then the style on top)."""
+        self._plot_style = style
+        self._on_plot()
 
     def _build_map_options(self) -> QWidget:
         """
@@ -1681,6 +1875,19 @@ class StatmodelsWindow(QMainWindow):
         self._btn_melt_visits.clicked.connect(self._on_melt_visits)
         self._btn_melt_visits.setEnabled(False)
         row_flow.addWidget(self._btn_melt_visits)
+        self._btn_join = QPushButton("Join table…")
+        self._btn_join.setToolTip(
+            "Attach columns from a parquet / csv / xlsx outside the dataset (a reader's annotations, "
+            "a corrected biomarker, a protocol flag) to every row with the same key, subject_uid by "
+            "default. Re-read on every reload and saved with the model. With nothing loaded yet, "
+            "the table itself becomes the analysis frame."
+        )
+        from qtpy.QtWidgets import QMenu
+
+        self._join_menu = QMenu(self._btn_join)
+        self._join_menu.aboutToShow.connect(self._rebuild_join_menu)
+        self._btn_join.setMenu(self._join_menu)
+        row_flow.addWidget(self._btn_join)
         self._btn_export = QPushButton("Export table…")
         self._btn_export.setToolTip(
             "Save exactly what this table shows — measurements joined, derived columns computed, "
@@ -1741,6 +1948,8 @@ class StatmodelsWindow(QMainWindow):
         self._frame_view.dropRequested.connect(self._on_drop_column)
         self._frame_view.restoreRequested.connect(self._on_restore_columns)
         self._frame_view.typeChangeRequested.connect(self._on_change_column_type)
+        self._frame_view.renameRequested.connect(self._on_rename_column)
+        self._frame_view.renameFamilyRequested.connect(self._on_rename_family)
         self._frame_view.referenceRequested.connect(self._on_set_reference_level)
         self._frame_view.plotXRequested.connect(self._on_set_plot_x)
         self._frame_view.fileDropped.connect(self._on_import_frame_file)
@@ -1749,6 +1958,9 @@ class StatmodelsWindow(QMainWindow):
 
         self._mediation_form.runRequested.connect(self._on_run_mediation)
         self._mediation_form.cancelRequested.connect(self._on_cancel_mediation)
+        self._panel_form.runRequested.connect(self._on_run_panel)
+        self._panel_form.cancelRequested.connect(self._on_cancel_panel)
+        self._report.panelCellActivated.connect(self._on_open_panel_cell)
 
     def show_maximized_floating(self) -> None:
         """Show, maximize, raise, and focus this window, or its tab, when embedded."""
@@ -1773,6 +1985,12 @@ class StatmodelsWindow(QMainWindow):
     #: hiding the results to make room for the figure takes away half of what the
     #: figure is being looked at for.
     FOCUS_KEEPS: tuple[str, ...] = ("results",)
+
+    def _sync_explore(self) -> None:
+        """Hand the working frame to the Explore dock (see :mod:`.relayout`)."""
+        from .relayout import sync_explore
+
+        sync_explore(self)
 
     def _on_focus_plot(self, focused: bool) -> None:
         """Hide the panels around the plot, keeping the ones it is read against."""
@@ -1833,6 +2051,7 @@ class StatmodelsWindow(QMainWindow):
         "column_types",
         "reference_levels",
         "dropped_columns",
+        "joined_tables",
         "wide",
         "melt_families",
         "melt_visits",
@@ -1909,7 +2128,11 @@ class StatmodelsWindow(QMainWindow):
 
     def is_fitted(self) -> bool:
         """Whether a model result or a mediation bundle is currently held."""
-        return self._last_result is not None or self._mediation_bundle is not None
+        return (
+            self._last_result is not None
+            or self._mediation_bundle is not None
+            or self._panel_bundle is not None
+        )
 
     def data_config(self) -> dict[str, Any]:
         """The frame half of :meth:`_config_dict`: the keys named in :data:`DATA_CONFIG_KEYS`."""
@@ -2400,7 +2623,32 @@ class StatmodelsWindow(QMainWindow):
         )
         self._sync_column_combos(working)
         self._sync_nonlinear_columns(working)
+        self._sync_explore()
         self._mediation_form.set_columns(working)
+        self._sync_model_columns(working)
+
+    def _with_joins(self, base: pd.DataFrame | None) -> pd.DataFrame | None:
+        """*base* with the joined external tables attached (recipe step before the renames)."""
+        if base is None or not self._joined_tables or self._prebuilt_frame:
+            self._join_notes = []
+            return base
+        from nvitk.stats.frame_ops import join_external_tables
+
+        joined, notes = join_external_tables(base, self._joined_tables, cache=self._join_cache)
+        self._join_notes = notes
+        return joined
+
+    def _base_frame(self) -> pd.DataFrame | None:
+        """``_analysis_df`` with joins and column renames applied: the input of every later stage."""
+        try:
+            base = self._with_joins(self._analysis_df)
+        except Exception as exc:  # noqa: BLE001 (reported by _recompute_frame)
+            log.debug("Join failed: %s", exc)
+            base = self._analysis_df
+        if base is None or not self._column_renames:
+            return base
+        renamed, _ = apply_column_renames(base, self._column_renames)
+        return renamed
 
     def _recompute_frame(self, *, announce: bool = True) -> None:
         """
@@ -2420,6 +2668,16 @@ class StatmodelsWindow(QMainWindow):
         if self._prebuilt_frame:
             self._adopt_prebuilt_frame(base)
             return
+        join_errors: list[str] = []
+        try:
+            base = self._with_joins(base)
+        except Exception as exc:  # noqa: BLE001 (a bad join must not lose the frame)
+            join_errors.append(f"Join: {exc}")
+            notify(f"Joined table not applied: {exc}", error=True)
+        for note in self._join_notes:
+            log.info("Join: %s", note)
+        base, rename_errors = apply_column_renames(base, self._column_renames)
+        rename_errors = [*join_errors, *rename_errors]
 
         # Region algebra before derived columns: a derived column may well be built from a
         # combination (``log(TCBF)``), and the reverse never happens; a combination reads one
@@ -2434,7 +2692,7 @@ class StatmodelsWindow(QMainWindow):
         # after the reshape.
         post_derive = self._reshape_active()
         post_combine = bool(self._combinations) and not self._combinations_applicable(base)
-        derived_errors: list[str] = []
+        derived_errors: list[str] = list(rename_errors)
         if post_combine:
             combined = base
         else:
@@ -2469,8 +2727,13 @@ class StatmodelsWindow(QMainWindow):
         # measurements were loaded on the subject grain, in which case the button was never pressed
         # and _wide_mode is False. The frame's own columns decide, not how it got that way.
         if self._melt_families:
-            working = self._melt_working(working)
+            working, melt_errors = self._melt_stage(working)
+            derived_errors.extend(melt_errors)
             reshaped = True
+        if reshaped:
+            # Second rename pass, for the columns only the reshape produced.
+            working, late_renames = apply_column_renames(working, self._column_renames)
+            derived_errors.extend(e for e in late_renames if e not in derived_errors)
 
         if post_combine:
             # The reshape has just produced the region column, so the combinations can run at last.
@@ -2479,7 +2742,7 @@ class StatmodelsWindow(QMainWindow):
             derived_errors.extend(late_combo)
 
         if post_derive:
-            working, derr = apply_derived_columns(working, self._derived)
+            working, derr = apply_derived_columns(working, self._derived_after_reshape())
             derived_errors.extend(derr)
             # The unfiltered frame in the shape the table shows: the chip bar's "n of N" needs the
             # denominator, so this pass repeats the reshape and any deferred combinations without
@@ -2487,7 +2750,7 @@ class StatmodelsWindow(QMainWindow):
             reference = self._apply_reshape(combined)
             if post_combine:
                 reference, _, _ = apply_region_combinations(reference, self._combinations)
-            derived_frame, _ = apply_derived_columns(reference, self._derived)
+            derived_frame, _ = apply_derived_columns(reference, self._derived_after_reshape())
 
         # Visits down the rows last: the cross-visit derived columns above needed the wide
         # <variable>_v<visit> columns this removes.
@@ -2550,7 +2813,9 @@ class StatmodelsWindow(QMainWindow):
         )
         self._sync_column_combos(working)
         self._sync_nonlinear_columns(working)
+        self._sync_explore()
         self._mediation_form.set_columns(working)
+        self._sync_model_columns(working)
 
         if announce:
             shape = f", reshaped to {len(working)} subject rows" if self._wide_mode else ""
@@ -2924,13 +3189,58 @@ class StatmodelsWindow(QMainWindow):
         return bool(self._wide_mode or self._melt_families)
 
     def _apply_reshape(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Apply wide pivot and/or melt without derived columns or filter rules."""
+        """
+        Apply wide pivot and/or melt without filter rules.
+
+        Derived columns are left out except those the melt itself needs (see
+        :meth:`_split_derived`); the rest are evaluated on the result by the caller.
+        """
         working = df
         if self._wide_mode:
             working = self._to_wide(working)
         if self._melt_families:
-            working = self._melt_working(working)
+            working, _ = self._melt_stage(working)
+        if self._reshape_active():
+            working, _ = apply_column_renames(working, self._column_renames)
         return working
+
+    def _split_derived(self) -> tuple[list[DerivedColumn], list[DerivedColumn]]:
+        """
+        Split the derived columns into ``(feeds the melt, evaluated after the reshape)``.
+
+        Derived columns normally run after a reshape, so that ``log(pi)`` can read the melted
+        ``pi``. A derived column *named* like a family member (``pwv__RICA``) is the opposite case:
+        it is an input of the melt, and evaluating it afterwards left the melt with no ``pwv__``
+        column at all. Those, and any earlier derived column they read, run just before the melt.
+        """
+        if not self._melt_families or not self._derived:
+            return [], list(self._derived)
+        prefixes = tuple(f"{family}__" for family in self._melt_families)
+        names = {d.name for d in self._derived}
+        feed = {d.name for d in self._derived if d.name.startswith(prefixes)}
+        frontier = set(feed)
+        while frontier:
+            reads: set[str] = set()
+            for spec in self._derived:
+                if spec.name in frontier:
+                    reads |= derived_column_references(spec) & names
+            frontier = reads - feed
+            feed |= frontier
+        before = [d for d in self._derived if d.name in feed]
+        after = [d for d in self._derived if d.name not in feed]
+        return before, after
+
+    def _derived_after_reshape(self) -> list[DerivedColumn]:
+        """The derived columns evaluated on the reshaped frame (all but the melt's inputs)."""
+        return self._split_derived()[1]
+
+    def _melt_stage(self, df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+        """Evaluate the melt's derived inputs on *df*, then melt. Returns ``(frame, errors)``."""
+        before, _after = self._split_derived()
+        errors: list[str] = []
+        if before:
+            df, errors = apply_derived_columns(df, before)
+        return self._melt_working(df), errors
 
     def _combined_base_frame(self) -> pd.DataFrame | None:
         """
@@ -2943,7 +3253,7 @@ class StatmodelsWindow(QMainWindow):
         and columns the user just created, which is how the filter dialog came to offer a level
         list without the synthetic territory in it.
         """
-        base = self._analysis_df
+        base = self._base_frame()
         if base is None:
             return None
         if self._combinations_applicable(base):
@@ -2963,7 +3273,8 @@ class StatmodelsWindow(QMainWindow):
         combined = self._combined_base_frame()
         if combined is None:
             return pd.DataFrame(), []
-        return apply_derived_columns(combined, self._derived)
+        derived = self._derived_after_reshape() if self._reshape_active() else self._derived
+        return apply_derived_columns(combined, derived)
 
     def _melt_working(self, df: pd.DataFrame) -> pd.DataFrame:
         """Melt ``self._melt_families``' per-region columns back to long, or return *df* unchanged."""
@@ -3170,6 +3481,136 @@ class StatmodelsWindow(QMainWindow):
             f"The dataset is unchanged; restore from any column's right-click menu.{note}"
         )
         notify(f"Dropped {column}.{note}")
+
+    def _on_rename_column(self, column: str) -> None:
+        """Ask for a new name for one column and apply it."""
+        if not column or self._rename_refused(column):
+            return
+        new, ok = QInputDialog.getText(
+            self, "Rename column", f"New name for “{column}”:", text=column
+        )
+        new = str(new or "").strip()
+        if ok and new and new != column:
+            self._rename_columns({column: new})
+
+    def _on_rename_family(self, family: str) -> None:
+        """Rename a measurement family: every ``<family>__<region>`` column at once."""
+        frame = self._working_df
+        if not family or frame is None:
+            return
+        prefix = f"{family}__"
+        members = [str(c) for c in frame.columns if str(c).startswith(prefix)]
+        if not members:
+            return
+        new, ok = QInputDialog.getText(
+            self,
+            "Rename measurement",
+            f"New name for “{family}” (its {len(members)} region column(s) keep their region "
+            f"suffix):",
+            text=family,
+        )
+        new = str(new or "").strip()
+        if not ok or not new or new == family:
+            return
+        if "__" in new:
+            notify("A measurement name cannot contain '__': that separates it from the region.",
+                   error=True)
+            return
+        mapping = {c: f"{new}{c[len(family):]}" for c in members}
+        if self._rename_columns(mapping) and family in self._melt_families:
+            # The melt is keyed on the family prefix, which has just changed.
+            self._melt_families = [new if f == family else f for f in self._melt_families]
+            self._btn_melt.setText(self._melt_button_text())
+            self._recompute_frame(announce=False)
+
+    def _rename_refused(self, column: str) -> bool:
+        """Refuse, with a message, to rename a column the frame is built on."""
+        protected = self._structural_columns() | {"group_key", "territory", "region_id"}
+        if column in protected:
+            notify(
+                f"“{column}” is a key the frame is built on (subject, region or the primary "
+                f"measurement); renaming it would break the reshape and the filters. Add a derived "
+                f"column under the new name instead.",
+                error=True,
+            )
+            return True
+        return False
+
+    def _rename_columns(self, mapping: dict[str, str]) -> bool:
+        """
+        Rename columns ``{old: new}`` everywhere the frame recipe names them.
+
+        A derived column is renamed in its own definition; any other column gets an entry in
+        ``_column_renames``. Either way the column types, reference levels, dropped set, filter
+        rules, region combinations and the derived columns that read it follow the new name, so
+        the recipe keeps meaning the same thing. Model formulas are the user's text and are left
+        alone; the status line says when one still names an old column.
+        """
+        from dataclasses import replace
+
+        mapping = {str(o): str(n).strip() for o, n in mapping.items() if str(n).strip() != str(o)}
+        if not mapping:
+            return False
+        bad = [n for n in mapping.values() if not IDENTIFIER_RE.match(n)]
+        if bad:
+            notify(
+                f"Not a valid column name: {', '.join(bad)} (letters, digits and '_', not starting "
+                f"with a digit).",
+                error=True,
+            )
+            return False
+        existing: set[str] = set()
+        for frame in (self._working_df, self._combined_base_frame()):
+            if frame is not None:
+                existing |= set(map(str, frame.columns))
+        existing |= {d.name for d in self._derived}
+        clash = [n for n in mapping.values() if n in existing and n not in mapping]
+        if clash or len(set(mapping.values())) < len(mapping):
+            notify(f"Column already exists: {', '.join(clash) or 'duplicate new names'}.", error=True)
+            return False
+
+        derived_names = {d.name for d in self._derived}
+        for old, new in mapping.items():
+            if old not in derived_names:
+                # Chain onto an earlier rename (a → b, then b → c is a → c), dropping a rename back.
+                source = next((k for k, v in self._column_renames.items() if v == old), old)
+                self._column_renames.pop(source, None)
+                if source != new:
+                    self._column_renames[source] = new
+            self._derived = [rename_derived_references(d, old, new) for d in self._derived]
+            for table in (self._column_types, self._reference_levels):
+                if old in table:
+                    table[new] = table.pop(old)
+            if old in self._dropped_columns:
+                self._dropped_columns.discard(old)
+                self._dropped_columns.add(new)
+            self._combinations = [
+                replace(c, value_column=new) if c.value_column == old else c
+                for c in self._combinations
+            ]
+
+        rules = []
+        for rule in self._chips.rules():
+            changes: dict[str, Any] = {}
+            if rule.column in mapping:
+                changes["column"] = mapping[rule.column]
+            if rule.by in mapping:
+                changes["by"] = mapping[rule.by]
+            rules.append(replace(rule, **changes) if changes else rule)
+        self._chips.set_rules(rules, [])
+
+        self._recompute_frame(announce=False)
+        formulas = " ".join(
+            w.text() if hasattr(w, "text") else w.toPlainText()
+            for w in (self._formula, self._groups, self._re_formula, self._vc_formula)
+        )
+        stale = [o for o in mapping if re.search(rf"(?<![A-Za-z0-9_]){re.escape(o)}(?![A-Za-z0-9_])", formulas)]
+        note = f"  The model formula still names {', '.join(stale)}." if stale else ""
+        shown = ", ".join(f"{o} → {n}" for o, n in list(mapping.items())[:3])
+        more = f" (+{len(mapping) - 3})" if len(mapping) > 3 else ""
+        self._status.setText(f"Renamed {shown}{more}. The dataset is unchanged.{note}")
+        notify(f"Renamed {shown}{more}.{note}")
+        return True
 
     def _on_change_column_type(self, column: str, kind: str) -> None:
         """Recast one column, or clear its override with ``auto``."""
@@ -3712,7 +4153,7 @@ class StatmodelsWindow(QMainWindow):
     def _sync_analysis_type(self) -> None:
         """Swap the formulation panel and hide the controls the selected engine does not use."""
         kind = self._analysis_kind()
-        page = {ANALYSIS_NONLINEAR: 1, ANALYSIS_MEDIATION: 2}.get(kind, 0)
+        page = {ANALYSIS_NONLINEAR: 1, ANALYSIS_MEDIATION: 2, ANALYSIS_ASSOC_PANEL: 3}.get(kind, 0)
         self._model_stack.setCurrentIndex(page)
         self._analysis_hint.setText(ANALYSIS_HINTS.get(kind, ""))
 
@@ -3726,12 +4167,18 @@ class StatmodelsWindow(QMainWindow):
         for widget in (self._glm_family, self._glm_family_label, self._glm_link, self._glm_link_label):
             widget.setVisible(is_glm)
         is_ols = kind == ANALYSIS_OLS
-        for widget in (self._robust, self._robust_label):
-            widget.setVisible(is_ols)
+        for widget in (self._robust_row, self._robust_label, self._standardize, self._standardize_label):
+            widget.setVisible(is_ols or is_glm)
+        self._sync_cluster_combo()
         is_lme4 = kind == ANALYSIS_LME4
         for widget in (self._lme4_family, self._lme4_family_label,
                        self._lme4_reml, self._lme4_reml_label, self._btn_lme4_convert):
             widget.setVisible(is_lme4)
+        is_bayes = kind == ANALYSIS_BAYES
+        for widget in (self._bayes_sampling, self._bayes_sampling_label, self._bayes_priors, self._bayes_priors_label):
+            widget.setVisible(is_bayes)
+        # Same formula syntax as lme4: the MixedLM -> lme4 conversion serves it too.
+        self._btn_lme4_convert.setVisible(is_lme4 or is_bayes)
         is_mmrm = kind == ANALYSIS_MMRM
         for widget in (self._mmrm_method, self._mmrm_method_label):
             widget.setVisible(is_mmrm)
@@ -3787,14 +4234,16 @@ class StatmodelsWindow(QMainWindow):
         # The figure picker serves mediation and MMRM, which each produce several plots; the group
         # checklist only applies to the grouped model plots.
         display = self._map_display()
-        self._plot.set_kind_row_visible(
-            kind in {ANALYSIS_MEDIATION, ANALYSIS_MMRM, ANALYSIS_LMROB,
-                     ANALYSIS_SEM, ANALYSIS_MRF}
-            or bool(display)
-        )
+        # Every model has figures to pick now: its own, and the forest plots of its coefficients.
+        self._plot.set_kind_row_visible(True)
         # The checklist drives the anatomical maps too, so it stays visible there whatever
         # engine produced the fit.
-        self._plot.set_groups_visible(kind in ANALYSIS_FORMULA_KINDS or bool(display))
+        # Not beside a forest plot or the sampler's diagnostics, where there are no groups to hide.
+        from nvitk.stats.forest import FOREST_KINDS
+
+        figure_key = str(self._mediation_plot.currentData() or "")
+        own_figure = figure_key in FOREST_KINDS or (kind == ANALYSIS_BAYES and figure_key != "")
+        self._plot.set_groups_visible((kind in ANALYSIS_FORMULA_KINDS or bool(display)) and not (own_figure and not display))
         # Panelling needs a family of curves over anatomical levels to split up.
         for widget in (self._plot_display, self._plot_display_label):
             widget.setVisible(kind in ANALYSIS_PANEL_KINDS)
@@ -3857,17 +4306,36 @@ class StatmodelsWindow(QMainWindow):
         elif display == "brain":
             self._set_plot_kinds(self._brain_plot_kinds())
         elif is_mmrm:
-            self._set_plot_kinds(_MMRM_PLOTS)
+            self._set_plot_kinds(self._with_forest(_MMRM_PLOTS))
         elif is_lmrob:
-            self._set_plot_kinds(_LMROB_PLOTS)
+            self._set_plot_kinds(self._with_forest(_LMROB_PLOTS))
         elif is_sem:
-            self._set_plot_kinds(_SEM_PLOTS)
+            self._set_plot_kinds(self._with_forest(_SEM_PLOTS))
         elif is_mrf:
-            self._set_plot_kinds(_MRF_PLOTS)
+            self._set_plot_kinds(self._with_forest(_MRF_PLOTS))
+        elif kind == ANALYSIS_BAYES:
+            self._set_plot_kinds(self._with_forest(_BAYES_PLOTS))
+        elif kind in ANALYSIS_FORMULA_KINDS or kind == ANALYSIS_NONLINEAR:
+            self._set_plot_kinds(self._with_forest((("Model fit", ""),)))
         elif kind == ANALYSIS_MEDIATION and self._mediation_bundle is None:
             self._set_plot_kinds((("Run a mediation first", ""),))
+        elif kind == ANALYSIS_ASSOC_PANEL:
+            from nvitk.stats.association_panel import PANEL_FIGURES
 
-        if kind == ANALYSIS_MEDIATION:
+            self._set_plot_kinds(
+                [(label, key) for key, label in PANEL_FIGURES.items()]
+                if self._panel_bundle is not None else (("Run a panel first", ""),)
+            )
+
+        if kind == ANALYSIS_ASSOC_PANEL:
+            self._panel_form.set_columns(self._working_df)
+            if self._panel_bundle is None:
+                self._report.set_message("Write the domains and outcomes and press Run panel.")
+                self._plot.clear()
+                self._plot.set_levels("", [])
+            else:
+                self._show_panel_report()
+        elif kind == ANALYSIS_MEDIATION:
             self._mediation_form.set_columns(self._working_df)
             if self._mediation_bundle is None:
                 self._report.set_message("Configure the mediation and press Run.")
@@ -3944,8 +4412,13 @@ class StatmodelsWindow(QMainWindow):
             detail = f"  |  groups={groups}  |  re={self._re_formula.text().strip()!r}"
         elif kind == ANALYSIS_GLM:
             detail = f"  |  {meta.get('family_label')} / {meta.get('link_label')} link"
-        elif kind == ANALYSIS_OLS and meta.get("robust"):
-            detail = f"  |  {meta['robust']} standard errors"
+        if kind in (ANALYSIS_OLS, ANALYSIS_GLM):
+            if meta.get("robust") == "cluster":
+                detail += f"  |  SE clustered by {meta.get('cluster')}"
+            elif meta.get("robust"):
+                detail += f"  |  {meta['robust']} standard errors"
+            if meta.get("standardized"):
+                detail += "  |  standardized"
         elif kind == ANALYSIS_SEM:
             detail = f"  |  wide frame on {meta.get('value_column')}" + self._coverage_note()
             if meta.get("resolved_names"):
@@ -3962,6 +4435,46 @@ class StatmodelsWindow(QMainWindow):
         self._sync_map_contrasts(self._map_display())
         self._on_plot()
         notify(f"{label} fit complete.")
+
+    def _run_in_thread(self, fn: Any, label: str) -> Any:
+        """Run *fn* on a worker thread while the window keeps repainting (a long sampler must not
+        freeze it); returns its value or raises its error. Fitting is disabled meanwhile."""
+        import threading
+
+        from qtpy.QtCore import QEventLoop, QTimer
+
+        box: dict[str, Any] = {}
+
+        def work() -> None:
+            try:
+                box["value"] = fn()
+            except BaseException as exc:  # noqa: BLE001 (re-raised on the GUI thread)
+                box["error"] = exc
+
+        thread = threading.Thread(target=work, name="nvitk-statmodels-fit", daemon=True)
+        loop = QEventLoop()
+        timer = QTimer()
+        timer.setInterval(50)
+        timer.timeout.connect(lambda: loop.quit() if not thread.is_alive() else None)
+        self._btn_fit.setEnabled(False)
+        try:
+            self.statusBar().showMessage(label)
+        except Exception:  # noqa: BLE001
+            pass
+        thread.start()
+        timer.start()
+        if thread.is_alive():
+            loop.exec() if hasattr(loop, "exec") else loop.exec_()
+        timer.stop()
+        thread.join()
+        self._btn_fit.setEnabled(True)
+        try:
+            self.statusBar().clearMessage()
+        except Exception:  # noqa: BLE001
+            pass
+        if "error" in box:
+            raise box["error"]
+        return box["value"]
 
     def _fit_formula_model(self, kind: str):
         """Fit MixedLM / OLS / GLM from the shared formulation panel."""
@@ -4034,6 +4547,18 @@ class StatmodelsWindow(QMainWindow):
             )
             # The repeated dimension is what the plot splits by.
             return result, model_df, meta, outcome, meta["visit"]
+        if kind == ANALYSIS_BAYES:
+            from nvitk.stats.bayes_hier import fit_bayes_hier
+
+            settings = dict(chains=int(self._bayes_chains.value()), draws=int(self._bayes_draws.value()),
+                            warmup=int(self._bayes_warmup.value()), prior_scale=float(self._bayes_prior.value()),
+                            seed=int(self._bayes_seed.value()))
+            result, model_df, meta = self._run_in_thread(
+                lambda: fit_bayes_hier(df, formula, **settings),
+                f"Sampling the posterior ({settings['chains']} chains × {settings['warmup'] + settings['draws']} iterations)…",
+            )
+            factors = meta.get("grouping_factors") or []
+            return result, model_df, meta, outcome, (factors[0] if factors else groups)
         if kind == ANALYSIS_LME4:
             result, model_df, meta = fit_lme4(
                 data=df,
@@ -4054,7 +4579,9 @@ class StatmodelsWindow(QMainWindow):
             )
         elif kind == ANALYSIS_OLS:
             result, model_df, meta = fit_ols(
-                data=df, formula=formula, robust=self._robust.currentData()
+                data=df, formula=formula, robust=self._robust.currentData() or None,
+                cluster=self._cluster_col.currentText() or None,
+                standardize=self._standardize.isChecked(),
             )
         elif kind == ANALYSIS_GLM:
             result, model_df, meta = fit_glm(
@@ -4062,6 +4589,9 @@ class StatmodelsWindow(QMainWindow):
                 formula=formula,
                 family=str(self._glm_family.currentData() or "gaussian"),
                 link=str(self._glm_link.currentData() or "") or None,
+                robust=self._robust.currentData() or None,
+                cluster=self._cluster_col.currentText() or None,
+                standardize=self._standardize.isChecked(),
             )
         else:
             result, model_df, meta = fit_or_load_mixedlm(
@@ -4166,6 +4696,9 @@ class StatmodelsWindow(QMainWindow):
         if kind == ANALYSIS_MEDIATION:
             self._plot_mediation()
             return
+        if kind == ANALYSIS_ASSOC_PANEL:
+            self._plot_panel()
+            return
         # Ahead of the fit guard: this display reads a results folder, not the fit, and gating it
         # on a fitted model would make a finished analysis unviewable until an unrelated one had
         # been run in the pane above.
@@ -4182,6 +4715,15 @@ class StatmodelsWindow(QMainWindow):
             return
         if display == "brain":
             self._plot_brain()
+            return
+        from nvitk.stats.forest import FOREST_KINDS
+
+        figure_key = str(self._mediation_plot.currentData() or "")
+        if figure_key in FOREST_KINDS:
+            self._plot_forest(figure_key)
+            return
+        if kind == ANALYSIS_BAYES:
+            self._plot_bayes(figure_key)
             return
         if kind == ANALYSIS_NONLINEAR:
             self._plot_nonlinear()
@@ -5865,6 +6407,308 @@ class StatmodelsWindow(QMainWindow):
         self._status.setText(f"Mediation failed: {message}")
         notify(f"Mediation failed: {message}", error=True)
 
+    # Standardize / cluster controls
+    def _sync_cluster_combo(self) -> None:
+        """The cluster column is only meaningful (and only shown) for cluster-robust errors."""
+        if not hasattr(self, "_analysis_type"):
+            return
+        self._cluster_col.setVisible(
+            str(self._robust.currentData() or "") == "cluster"
+            and self._analysis_kind() in (ANALYSIS_OLS, ANALYSIS_GLM)
+        )
+
+    def _sync_model_columns(self, df: pd.DataFrame | None) -> None:
+        """Offer the working frame's columns to the cluster picker and the panel form."""
+        current = self._cluster_col.currentText()
+        self._cluster_col.blockSignals(True)
+        self._cluster_col.clear()
+        for name in ([] if df is None else [str(c) for c in df.columns]):
+            self._cluster_col.addItem(name)
+        idx = self._cluster_col.findText(current or "subject_uid")
+        if idx < 0 and current:
+            self._cluster_col.addItem(current)
+            idx = self._cluster_col.findText(current)
+        if idx >= 0:
+            self._cluster_col.setCurrentIndex(idx)
+        self._cluster_col.blockSignals(False)
+        self._panel_form.set_columns(df)
+
+    # Joined external tables
+    def _rebuild_join_menu(self) -> None:
+        """Add / remove entries for the Join table… button."""
+        menu = self._join_menu
+        menu.clear()
+        menu.addAction("Add table…", self._on_add_join)
+        if self._joined_tables:
+            menu.addSeparator()
+            for i, spec in enumerate(self._joined_tables):
+                action = menu.addAction(f"Remove {spec.label}")
+                action.setData(i)
+                action.triggered.connect(self._on_remove_join_action)
+
+    def _sync_join_button(self) -> None:
+        n = len(self._joined_tables)
+        self._btn_join.setText(f"Join table… ({n})" if n else "Join table…")
+
+    def _on_add_join(self) -> None:
+        """Pick a table and join it; with no frame loaded, the table becomes the frame."""
+        from .join_table import JoinTableDialog
+
+        base = self._base_frame() if self._analysis_df is not None else None
+        dialog = JoinTableDialog(base, start_dir=str(self._repo.root), parent=self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        spec = dialog.spec()
+        if self._analysis_df is None or self._analysis_df.empty:
+            from nvitk.stats.frame_ops import join_external_tables
+
+            try:
+                frame, notes = join_external_tables(None, [spec])
+            except Exception as exc:  # noqa: BLE001
+                QMessageBox.critical(self, "Join failed", str(exc))
+                return
+            self._analysis_df = frame
+            self._prebuilt_frame = False
+            self._load_meta = {"source": "table", "path": spec.path, "n_rows": int(len(frame)),
+                               "covariates": [], "warnings": []}
+            self._recompute_frame(announce=False)
+            notify(f"Loaded {spec.label} as the analysis frame: {len(frame)} rows.")
+            self._status.setText(f"Analysis frame from {spec.path}: {len(frame)} rows")
+            return
+        self._joined_tables.append(spec)
+        self._recompute_frame(announce=False)
+        self._sync_join_button()
+        notify("; ".join(self._join_notes) or f"Joined {spec.label}.")
+
+    def _on_remove_join_action(self) -> None:
+        action = self.sender()
+        index = action.data() if action is not None else None
+        if isinstance(index, int) and 0 <= index < len(self._joined_tables):
+            removed = self._joined_tables.pop(index)
+            self._recompute_frame(announce=False)
+            self._sync_join_button()
+            notify(f"Removed joined table {removed.label}.")
+
+    # Association panel
+    def _panel_spec_dict(self) -> dict[str, Any]:
+        """The panel form as a dict for the config (empty when its text does not parse)."""
+        try:
+            return self._panel_form.spec().to_dict()
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def _on_run_panel(self, spec: Any) -> None:
+        """Run the panel on a worker thread; a timer relays progress and the result."""
+        import threading
+
+        from nvitk.stats.association_panel import run_panel
+
+        df = self._working_df
+        problem = spec.validate(df)
+        if problem:
+            self._panel_form.set_error(problem)
+            return
+        if self._panel_job is not None:
+            self._panel_form.set_error("A panel is already running.")
+            return
+        job: dict[str, Any] = {"done": 0, "total": spec.n_cells, "cancel": False, "spec": spec}
+
+        def work() -> None:
+            try:
+                job["results"] = run_panel(
+                    df, spec,
+                    progress=lambda d, t: job.update(done=d, total=t),
+                    cancel=lambda: bool(job["cancel"]),
+                )
+            except BaseException as exc:  # noqa: BLE001 (relayed to the GUI thread)
+                job["error"] = exc
+
+        from qtpy.QtCore import QTimer
+
+        timer = QTimer(self)
+        timer.setInterval(100)
+        timer.timeout.connect(self._poll_panel)
+        job["timer"] = timer
+        job["thread"] = threading.Thread(target=work, name="nvitk-statmodels-panel", daemon=True)
+        self._panel_job = job
+        self._panel_form.set_error("")
+        self._panel_form.set_running(True)
+        self._report.set_message(f"Running {spec.n_cells} models…")
+        self._status.setText(f"Running association panel: {spec.n_cells} cells…")
+        job["thread"].start()
+        timer.start()
+
+    def _poll_panel(self) -> None:
+        job = self._panel_job
+        if job is None:
+            return
+        self._panel_form.set_progress(int(job["done"]), int(job["total"]))
+        if job["thread"].is_alive():
+            return
+        job["timer"].stop()
+        job["timer"].deleteLater()
+        self._panel_job = None
+        self._panel_form.set_running(False)
+        if "error" in job:
+            message = str(job["error"])
+            self._panel_form.set_error(message)
+            self._report.set_message(f"Panel stopped: {message}")
+            self._status.setText(f"Panel stopped: {message}")
+            notify(f"Association panel: {message}", error=not isinstance(job["error"], InterruptedError))
+            return
+        results = job["results"]
+        spec = job["spec"]
+        skipped = int((results["reason"].astype(str) != "").sum())
+        note = f"{skipped} cell(s) could not be estimated (see All cells → reason)." if skipped else ""
+        self._on_panel_done({"spec": spec, "results": results, "note": note})
+
+    def _on_cancel_panel(self) -> None:
+        if self._panel_job is not None:
+            self._panel_job["cancel"] = True
+            self._status.setText("Cancelling the panel after the current cell…")
+
+    def _on_panel_done(self, bundle: dict[str, Any]) -> None:
+        self._panel_bundle = bundle
+        self._sync_analysis_type()
+        self._show_panel_report()
+        self._plot_panel()
+        spec = bundle["spec"]
+        results = bundle["results"]
+        hits = int((results["q"] < spec.alpha).sum())
+        self._status.setText(
+            f"Association panel: {int(results['p'].notna().sum())} of {len(results)} cells estimated, "
+            f"{hits} FDR hit(s)" + (f"  |  {bundle['note']}" if bundle.get("note") else "")
+        )
+        notify(f"Association panel complete: {hits} FDR hit(s).")
+
+    def _show_panel_report(self) -> None:
+        from nvitk.stats.association_panel import render_panel_info
+
+        bundle = self._panel_bundle
+        if bundle is not None:
+            self._report.set_panel(bundle, raw_text=render_panel_info(bundle))
+
+    def _plot_panel(self) -> None:
+        """Draw the selected panel figure."""
+        bundle = self._panel_bundle
+        if bundle is None:
+            return
+        from nvitk.stats.association_panel import panel_domain_bars, panel_forest, panel_heatmap
+
+        spec, results = bundle["spec"], bundle["results"]
+        key = str(self._mediation_plot.currentData() or "heatmap")
+        try:
+            import matplotlib.pyplot as plt
+
+            with plt.style.context("default"):
+                if key == "forest":
+                    fig = panel_forest(results, spec)
+                elif key == "domains":
+                    fig = panel_domain_bars(results, spec)
+                else:
+                    fig = panel_heatmap(
+                        results, spec, orientation="landscape" if key == "heatmap_wide" else "portrait",
+                        title=spec.name or None,
+                    )
+            self._plot.show_figure(fig)
+            self._plot.set_status(str(bundle.get("note") or ""))
+        except Exception as exc:
+            log.debug("Panel plot failed: %s", exc, exc_info=True)
+            self._plot.show_error(f"Plot unavailable: {exc}")
+
+    def _on_open_panel_cell(self, row: Any) -> None:
+        """Turn a panel cell into the single model it is, fitted and editable."""
+        bundle = self._panel_bundle
+        if bundle is None or not isinstance(row, Mapping) or not row.get("formula"):
+            return
+        spec = bundle["spec"]
+        logit = str(row.get("engine")) == "logit"
+        self._analysis_type.setCurrentIndex(
+            self._analysis_type.findData(ANALYSIS_GLM if logit else ANALYSIS_OLS)
+        )
+        if logit:
+            self._glm_family.setCurrentIndex(self._glm_family.findData("binomial"))
+            self._on_glm_family_changed()
+            self._glm_link.setCurrentIndex(max(self._glm_link.findData("logit"), 0))
+        self._formula.setPlainText(str(row["formula"]))
+        self._standardize.setChecked(bool(spec.standardize))
+        ridx = self._robust.findData(spec.robust) if spec.robust else 0
+        self._robust.setCurrentIndex(ridx if ridx >= 0 else 0)
+        if spec.robust == "cluster" and spec.cluster:
+            self._cluster_col.setCurrentIndex(max(self._cluster_col.findText(spec.cluster), 0))
+        self._sync_analysis_type()
+        # A rule's row requirement (only the 4D-flow cohort for a 4D-flow marker) becomes a filter
+        # chip, so the single model sees the cell's rows; it stays visible and removable.
+        requirements = spec.requirements_for(str(row.get("x")), str(row.get("y")))
+        if requirements:
+            from nvitk.stats.frame_ops import FilterRule
+
+            rules = list(self._chips.rules())
+            added = [
+                FilterRule(column=col, kind="compare", op=">", value="0")
+                for col in requirements
+                if not any(r.column == col and r.kind == "compare" and r.op == ">" and r.value == "0" and r.enabled
+                           for r in rules)
+            ]
+            if added:
+                self._chips.set_rules([*rules, *added])
+                self._recompute_frame(announce=False)
+                notify("Added filter(s) " + ", ".join(r.label() for r in added) + " to match the panel cell.")
+        self._on_fit()
+
+    #: Saved files of a panel run: the result table and the spec/note.
+    def _save_panel_bundle(self, out_dir: Path) -> list[str]:
+        from nvitk.stats.association_panel import render_panel_info
+
+        bundle = self._panel_bundle
+        if bundle is None:
+            return []
+        written = [self._write_frame(bundle["results"], out_dir, "panel_results")]
+        bundle["results"].to_csv(out_dir / "panel_results.csv", index=False)
+        written.append("panel_results.csv")
+        (out_dir / "panel.txt").write_text(render_panel_info(bundle), encoding="utf-8")
+        written.append("panel.txt")
+        payload = {"spec": bundle["spec"].to_dict(), "note": str(bundle.get("note") or "")}
+        (out_dir / "panel.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        written.append("panel.json")
+        return written
+
+    def _load_panel_bundle(self, model_dir: Path) -> bool:
+        from nvitk.stats.association_panel import PanelSpec
+
+        payload = json.loads((model_dir / "panel.json").read_text(encoding="utf-8"))
+        results = self._read_saved_frame(model_dir, "panel_results")
+        if results is None:
+            raise ValueError("panel.json is present but panel_results is missing.")
+        for col in ("reason", "covariates", "formula", "term", "domain", "outgroup"):
+            if col in results:
+                results[col] = results[col].fillna("").astype(str)
+        spec = PanelSpec.from_dict(payload.get("spec") or {})
+        self._panel_form.apply_spec(spec)
+        self._last_result = None
+        self._last_fit_meta = {"engine": ANALYSIS_ASSOC_PANEL, "loaded": True}
+        self._analysis_type.setCurrentIndex(self._analysis_type.findData(ANALYSIS_ASSOC_PANEL))
+        self._on_panel_done({"spec": spec, "results": results, "note": str(payload.get("note") or "")})
+        return True
+
+    def _with_forest(self, choices: Sequence[tuple[str, str]]) -> list[tuple[str, str]]:
+        """*choices* followed by the forest plots of the model's coefficients (the ratio view only
+        for a log or logit link, where exp(coefficient) is an odds or rate ratio)."""
+        from nvitk.stats.forest import FOREST_KINDS
+
+        out = list(choices)
+        keys = {key for _label, key in out}
+        kind = self._analysis_kind()
+        ratio = (
+            (kind == ANALYSIS_GLM and str(self._glm_family.currentData() or "gaussian") != "gaussian")
+            or (kind == ANALYSIS_LME4 and str(self._lme4_family.currentData() or "gaussian") != "gaussian")
+        )
+        for key, label in FOREST_KINDS.items():
+            if key in keys or (key == "forest_ratio" and not ratio):
+                continue
+            out.append((label, key))
+        return out
+
     def _set_plot_kinds(self, choices: Sequence[tuple[str, str]]) -> None:
         """Repopulate the figure picker, preserving the current pick when it survives."""
         current = str(self._mediation_plot.currentData() or "")
@@ -5894,6 +6738,62 @@ class StatmodelsWindow(QMainWindow):
         idx = self._mediation_plot.findData(current)
         self._mediation_plot.setCurrentIndex(idx if idx >= 0 else 0)
         self._mediation_plot.blockSignals(False)
+
+    def _plot_forest(self, key: str) -> None:
+        """A forest plot of the fitted model's coefficients (any engine): see :mod:`nvitk.stats.forest`."""
+        from nvitk.stats.forest import forest_figure
+
+        try:
+            meta = self._last_fit_meta or {}
+            info = model_info_dict(self._last_result, outcome_name=self._last_outcome or "",
+                                   group_name=self._groups.text().strip(), meta=meta)
+            table = info.get("fixed_effects")
+            bayes = str(meta.get("engine") or "") == ANALYSIS_BAYES
+            fig = forest_figure(
+                table, key, result=self._last_result, data=self._last_model_df, outcome=self._last_outcome,
+                formula=str(meta.get("fixed_formula") or meta.get("formula") or self._formula.toPlainText()),
+                include_intercept=self._forest_intercept.isChecked(),
+                sort=str(self._forest_sort.currentData() or "model"),
+                show_values=self._forest_values.isChecked(),
+                interval_label="95% CrI" if bayes else "95% CI",
+            )
+            self._plot.show_figure(fig)
+            self._plot.set_status(str(getattr(fig, "forest_note", "") or ""))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("Forest plot failed: %s", exc, exc_info=True)
+            self._plot.show_error(f"Forest plot unavailable: {exc}")
+
+    def _plot_bayes(self, key: str) -> None:
+        """The Bayesian model's own figures (trace, densities, caterpillar, PPC, prediction)."""
+        from nvitk.stats import bayes_hier as bh
+
+        result = self._last_result
+        try:
+            if key == "trace":
+                fig = bh.plot_trace(result, include_intercept=self._forest_intercept.isChecked())
+            elif key == "density":
+                fig = bh.plot_posterior_densities(result, include_intercept=self._forest_intercept.isChecked())
+            elif key == "caterpillar":
+                # The term whose grouping is the colour-by column, else the first one.
+                wanted = self._plot_group_column("")
+                index = next((i for i, t in enumerate(result.terms) if t.group == wanted), 0)
+                fig = bh.plot_caterpillar(result, index)
+            elif key == "ppc":
+                fig = bh.plot_ppc(result)
+            else:
+                df = self._last_model_df
+                x = self._plot_x.currentText().strip()
+                if not x or x not in df.columns:
+                    x = next((c for c in df.columns if c not in (result.outcome, "_fitted")
+                              and pd.api.types.is_numeric_dtype(df[c])), "")
+                group = self._plot_group_column("")
+                fig = bh.plot_marginal_effect(result, df, x, group=group if group in df.columns else None,
+                                              include_points=self._include_points.isChecked())
+            self._plot.show_figure(fig)
+            self._plot.set_status("")
+        except Exception as exc:  # noqa: BLE001
+            log.debug("Bayesian plot failed: %s", exc, exc_info=True)
+            self._plot.show_error(f"Plot unavailable: {exc}")
 
     def _plot_mediation(self) -> None:
         """Draw the selected mediation figure."""
@@ -5973,7 +6873,10 @@ class StatmodelsWindow(QMainWindow):
             # Part of the frame recipe, not a view preference: a model fitted on a wide frame with
             # columns dropped cannot be reproduced from a long frame that still has them.
             "dropped_columns": sorted(self._dropped_columns),
+            # Before every other step: joined columns feed renames, derived columns and filters.
+            "joined_tables": [spec.to_dict() for spec in self._joined_tables],
             "column_types": dict(self._column_types),
+            "column_renames": dict(self._column_renames),
             "reference_levels": dict(self._reference_levels),
             "wide": self._wide_mode,
             "melt_families": list(self._melt_families),
@@ -5988,9 +6891,15 @@ class StatmodelsWindow(QMainWindow):
             "glm_family": str(self._glm_family.currentData() or "gaussian"),
             "glm_link": str(self._glm_link.currentData() or ""),
             "robust": self._robust.currentData(),
+            "cluster": self._cluster_col.currentText(),
+            "standardize": self._standardize.isChecked(),
+            "panel": self._panel_spec_dict(),
             "lme4_family": str(self._lme4_family.currentData() or "gaussian"),
             "lme4_reml": self._lme4_reml.isChecked(),
             "mmrm": {"method": str(self._mmrm_method.currentData() or "Satterthwaite")},
+            "bayes": {"chains": int(self._bayes_chains.value()), "draws": int(self._bayes_draws.value()),
+                      "warmup": int(self._bayes_warmup.value()), "prior_scale": float(self._bayes_prior.value()),
+                      "seed": int(self._bayes_seed.value())},
             "sem": {
                 "backend": str(self._sem_backend.currentData() or ""),
                 "estimator": str(self._sem_estimator.currentData() or "ML"),
@@ -6028,6 +6937,9 @@ class StatmodelsWindow(QMainWindow):
             "voxelwise_cuts": {a: int(sl.value()) for a, sl in self._vox_cuts.items()},
             "plot_mode": str(self._plot_mode.currentData() or "auto"),
             "plot_x": self._plot_x.currentText().strip(),
+            "plot_style": self._plot_style.to_dict(),
+            "forest": {"intercept": self._forest_intercept.isChecked(), "values": self._forest_values.isChecked(),
+                       "sort": str(self._forest_sort.currentData() or "model")},
             "include_points": self._include_points.isChecked(),
             "show_ci": self._show_ci.isChecked(),
             "show_significance": self._show_signif.isChecked(),
@@ -6093,11 +7005,17 @@ class StatmodelsWindow(QMainWindow):
                 notify(f"Skipped untrusted expression column(s): {', '.join(dropped)}", error=True)
         self._derived = derived
         self._dropped_columns = {str(c) for c in cfg.get("dropped_columns") or []}
+        from nvitk.stats.frame_ops import JoinSpec
+
+        self._joined_tables = [JoinSpec.from_dict(d) for d in cfg.get("joined_tables") or [] if d]
         self._column_types = {
             str(k): str(v) for k, v in (cfg.get("column_types") or {}).items()
         }
         self._reference_levels = {
             str(k): str(v) for k, v in (cfg.get("reference_levels") or {}).items()
+        }
+        self._column_renames = {
+            str(k): str(v) for k, v in (cfg.get("column_renames") or {}).items()
         }
         self._wide_mode = bool(cfg.get("wide", False))
         raw_families = cfg.get("melt_families")
@@ -6153,11 +7071,32 @@ class StatmodelsWindow(QMainWindow):
         ridx = self._robust.findData(cfg.get("robust"))
         if ridx >= 0:
             self._robust.setCurrentIndex(ridx)
+        cluster = str(cfg.get("cluster") or "")
+        if cluster:
+            if self._cluster_col.findText(cluster) < 0:
+                self._cluster_col.addItem(cluster)
+            self._cluster_col.setCurrentIndex(self._cluster_col.findText(cluster))
+        self._standardize.setChecked(bool(cfg.get("standardize", False)))
+        if isinstance(cfg.get("panel"), dict) and cfg["panel"]:
+            from nvitk.stats.association_panel import PanelSpec
+
+            try:
+                self._panel_form.apply_spec(PanelSpec.from_dict(cfg["panel"]))
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Panel spec not restored: %s", exc)
         lidx = self._lme4_family.findData(str(cfg.get("lme4_family") or ""))
         if lidx >= 0:
             self._lme4_family.setCurrentIndex(lidx)
         if "lme4_reml" in cfg:
             self._lme4_reml.setChecked(bool(cfg["lme4_reml"]))
+        bayes_cfg = cfg.get("bayes")
+        if isinstance(bayes_cfg, dict):
+            for key, widget in (("chains", self._bayes_chains), ("draws", self._bayes_draws),
+                                ("warmup", self._bayes_warmup), ("seed", self._bayes_seed)):
+                if key in bayes_cfg:
+                    widget.setValue(int(bayes_cfg[key]))
+            if "prior_scale" in bayes_cfg:
+                self._bayes_prior.setValue(float(bayes_cfg["prior_scale"]))
         mmrm_cfg = cfg.get("mmrm")
         if isinstance(mmrm_cfg, dict):
             midx = self._mmrm_method.findData(str(mmrm_cfg.get("method") or ""))
@@ -6257,6 +7196,18 @@ class StatmodelsWindow(QMainWindow):
                 self._plot_mode.setCurrentIndex(midx)
         if cfg.get("plot_x"):
             self._plot_x.setCurrentText(str(cfg["plot_x"]))
+        if isinstance(cfg.get("plot_style"), dict):
+            from .plot_style import PlotStyle
+
+            self._plot_style = PlotStyle.from_dict(cfg["plot_style"])
+            self._style_form.set_style(self._plot_style)
+        forest_cfg = cfg.get("forest")
+        if isinstance(forest_cfg, dict):
+            self._forest_intercept.setChecked(bool(forest_cfg.get("intercept", False)))
+            self._forest_values.setChecked(bool(forest_cfg.get("values", True)))
+            fidx = self._forest_sort.findData(str(forest_cfg.get("sort") or "model"))
+            if fidx >= 0:
+                self._forest_sort.setCurrentIndex(fidx)
         if "include_points" in cfg:
             self._include_points.setChecked(bool(cfg["include_points"]))
         if "show_ci" in cfg:
@@ -6291,8 +7242,9 @@ class StatmodelsWindow(QMainWindow):
         regardless: losing the record of a fit because its object would not pickle is the worse
         outcome, and that is exactly what used to happen.
         """
-        if self._last_result is None and self._mediation_bundle is None:
-            notify("Fit a model or run a mediation before saving.", error=True)
+        saving_panel = self._analysis_kind() == ANALYSIS_ASSOC_PANEL and self._panel_bundle is not None
+        if self._last_result is None and self._mediation_bundle is None and not saving_panel:
+            notify("Fit a model, run a mediation or a panel before saving.", error=True)
             return
 
         name = self._model_name.text().strip() or "model"
@@ -6330,7 +7282,13 @@ class StatmodelsWindow(QMainWindow):
         if self._plot.has_figure():
             attempt("plot.png", lambda: self._plot.save_figure(out_dir / "plot.png"))
 
-        if self._last_result is not None:
+        if saving_panel:
+            try:
+                written.extend(self._save_panel_bundle(out_dir))
+            except Exception as exc:
+                problems.append(f"panel result: {exc}")
+                log.debug("Could not write the panel bundle", exc_info=True)
+        elif self._last_result is not None:
             info = model_info_dict(
                 self._last_result,
                 outcome_name=self._last_outcome or self._primary_column(),
@@ -6356,7 +7314,7 @@ class StatmodelsWindow(QMainWindow):
                 problems.append(f"model object: {exc}")
                 log.debug("Could not serialize the model object", exc_info=True)
 
-        if self._mediation_bundle is not None:
+        if self._mediation_bundle is not None and not saving_panel:
             try:
                 written.extend(self._save_mediation_bundle(out_dir))
             except Exception as exc:
@@ -6407,18 +7365,18 @@ class StatmodelsWindow(QMainWindow):
         name = self._model_name.text().strip() or "model"
         suggested = statmodels_root(self._repo) / name / f"{name}_plot.png"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export plot as PNG", str(suggested), "PNG image (*.png);;All (*)"
+            self, "Export plot", str(suggested), "PNG image (*.png);;SVG vector (*.svg);;PDF (*.pdf);;All (*)"
         )
         if not path:
             return
         # A user who typed a bare name still means a PNG; savefig would otherwise infer the format
         # from an extension that is not there and fail.
         target = Path(path)
-        if target.suffix.lower() != ".png":
+        if target.suffix.lower() not in (".png", ".svg", ".pdf"):
             target = target.with_suffix(".png")
 
         try:
-            written = self._plot.save_figure(target)
+            written = self._plot.save_figure(target, dpi=int(self._plot_style.export_dpi or 200))
         except Exception as exc:
             log.debug("Plot export failed: %s", exc, exc_info=True)
             notify(f"Export failed: {exc}", error=True)
@@ -6615,6 +7573,8 @@ class StatmodelsWindow(QMainWindow):
         reads those, so without them a reloaded model can be drawn only after a refit.
         """
         engine = str((self._last_fit_meta or {}).get("engine") or "")
+        if self._analysis_kind() == ANALYSIS_ASSOC_PANEL and self._panel_bundle is not None:
+            engine = ANALYSIS_ASSOC_PANEL
         if not engine:
             engine = (
                 ANALYSIS_MEDIATION if self._mediation_bundle is not None
@@ -6642,6 +7602,7 @@ class StatmodelsWindow(QMainWindow):
         self._last_fit_meta = None
         self._last_outcome = None
         self._mediation_bundle = None
+        self._panel_bundle = None
 
     #: Engines whose fitted object *is* the R object, so ``model.rds`` restores it directly. An
     #: lme4 fit is a pymer4 wrapper around one and does not come back from the raw object, and a
@@ -6822,14 +7783,14 @@ class StatmodelsWindow(QMainWindow):
             self,
             "Load Statmodels config or pickle",
             start,
-            "Config/Model (config.json model.pkl mediation.json);;All (*)",
+            "Config/Model (config.json model.pkl mediation.json panel.json);;All (*)",
         )
         if not path:
             return
         p = Path(path)
         model_dir = (
             p.parent
-            if p.name in {"config.json", "model.pkl", "info.txt", "mediation.json"}
+            if p.name in {"config.json", "model.pkl", "info.txt", "mediation.json", "panel.json"}
             else p
         )
         cfg_path = model_dir / "config.json"
@@ -6895,6 +7856,15 @@ class StatmodelsWindow(QMainWindow):
                     log.debug("Mediation bundle not restored", exc_info=True)
                     notify(f"Mediation result could not be read: {exc}", error=True)
 
+            panel = False
+            if engine == ANALYSIS_ASSOC_PANEL and (model_dir / "panel.json").is_file():
+                try:
+                    panel = self._load_panel_bundle(model_dir)
+                except Exception as exc:
+                    log.debug("Panel bundle not restored", exc_info=True)
+                    notify(f"Panel result could not be read: {exc}", error=True)
+            mediation = mediation or panel
+
             restored = mediation
             if not mediation:
                 try:
@@ -6919,7 +7889,9 @@ class StatmodelsWindow(QMainWindow):
                 f"Loaded {model_dir}"
                 + (f"  |  frame restored ({rows} rows)" if dataset_loaded else "")
                 + (
-                    "  |  mediation result restored — its figures are live."
+                    "  |  panel result restored — its figures are live."
+                    if panel
+                    else "  |  mediation result restored — its figures are live."
                     if mediation
                     else "  |  model object restored — plots are live."
                     if restored
@@ -6971,7 +7943,7 @@ class StatmodelsWindow(QMainWindow):
         Decide whether to evaluate expression-kind derived columns from a loaded config.
 
         Expressions are code. A config saved by this tool under the configured model directory
-        (``db.statmodels_root``) is the user's own work; one browsed to from anywhere else might
+        (``dataset.statmodels_root``) is the user's own work; one browsed to from anywhere else might
         not be, so ask before evaluating it. The boundary follows :func:`statmodels_root`, so
         pointing that setting elsewhere moves the trusted location with it.
         """

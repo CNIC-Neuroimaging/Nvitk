@@ -221,10 +221,14 @@ def long_measurements(
         "subject_uid": loc["subject_uid"].astype(str),
         "region_id": loc[region].astype(str),
         "value": pd.to_numeric(loc[column], errors="coerce"),
+        # Signed stage-6 output (oriented planes) carries its flow convention.
+        "signed": (loc["loc_flow_convention"].notna() if "loc_flow_convention" in loc.columns
+                   else pd.Series(False, index=loc.index)),
     }).dropna(subset=["value"])
     if out.empty:
         return empty
-    return out.groupby(["subject_uid", "region_id"], as_index=False)["value"].mean()
+    return out.groupby(["subject_uid", "region_id"], as_index=False).agg(
+        value=("value", "mean"), signed=("signed", "all"))
 
 
 # Remote retrieval

@@ -1,5 +1,9 @@
 """
-``nvitk-statsmodels``: launch the Statmodels explorer as a standalone window.
+``nvitk-statsmodels``: launch the Statmodels explorer as a standalone window (deprecated).
+
+Deprecated: the explorer now lives in the ``nvitk`` workbench (Analysis module > Statistical
+models), next to the table explorer and plot builder that can send it any table. The standalone
+window keeps working.
 
 Description
 -----------
@@ -42,7 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Models are saved under db.statmodels_root (see `nvitk-config show`). "
+            "Models are saved under dataset.statmodels_root (see `nvitk-config show`). "
             "Use --load <name> to reopen one."
         ),
     )
@@ -120,6 +124,11 @@ def main(argv: list[str] | None = None) -> int:
 
     args = build_parser().parse_args(argv)
     Logger(level=args.log_level)
+    log.warning(
+        "nvitk-statsmodels (the standalone window) is deprecated: Statmodels now lives in the "
+        "nvitk workbench, Analysis module > Statistical models, where any table can be sent to it. "
+        "This command keeps working for now."
+    )
 
     # Qt is imported here rather than at module import so ``--help`` works on a headless box with no
     # Qt platform plugin available.
@@ -136,12 +145,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # Must happen before the QApplication exists: Qt will not load the web engine afterwards
     # without a shared GL context, and the interactive plots are hosted in one.
-    from .plotly_view import prepare_webengine
+    from .plotly_view import prepare_webengine, webengine_install_hint
 
     if not prepare_webengine():
         log.warning(
-            "Qt's web engine is unavailable — interactive plots will not render. "
-            "Install it with: pip install PyQt6-WebEngine"
+            "Qt's web engine is unavailable — interactive plots open in the web browser. %s",
+            webengine_install_hint(),
         )
     app = QApplication.instance() or QApplication(sys.argv[:1])
     # The theme the GUI last settled on, in force before the window is built, so a

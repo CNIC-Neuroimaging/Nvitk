@@ -682,6 +682,8 @@ def render_mixedlm_info(info: dict[str, Any]) -> str:
     _w(f"Observations: {int(header.get('n_obs') or 0):,}")
     if header.get("n_groups") is not None:
         _w(f"{group_name} groups: {int(header['n_groups']):,}")
+    for note in header.get("notes") or ():
+        _w(str(note))
     _w()
 
     _w("Fixed effects")

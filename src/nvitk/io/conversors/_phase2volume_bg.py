@@ -75,7 +75,9 @@ def fit_polynomial_background_3vector(
     ix = np.arange(nx, dtype=np.float64) / max(nx - 1, 1) * 2.0 - 1.0
     iy = np.arange(ny, dtype=np.float64) / max(ny - 1, 1) * 2.0 - 1.0
     iz = np.arange(nz, dtype=np.float64) / max(nz - 1, 1) * 2.0 - 1.0
-    zz, yy, xx = np.meshgrid(iz, iy, ix, indexing="ij")
+    # Same (nx, ny, nz) C order as the volumes' ravel(), so row f of the
+    # design matrix is the voxel at flat index f.
+    xx, yy, zz = np.meshgrid(ix, iy, iz, indexing="ij")
     coords = np.stack([xx.ravel(), yy.ravel(), zz.ravel()], axis=1)
     A_full = _poly_design_matrix(coords, spatial_order)
 
@@ -122,7 +124,9 @@ def fit_polynomial_background_scalar(
     ix = np.arange(nx, dtype=np.float64) / max(nx - 1, 1) * 2.0 - 1.0
     iy = np.arange(ny, dtype=np.float64) / max(ny - 1, 1) * 2.0 - 1.0
     iz = np.arange(nz, dtype=np.float64) / max(nz - 1, 1) * 2.0 - 1.0
-    zz, yy, xx = np.meshgrid(iz, iy, ix, indexing="ij")
+    # Same (nx, ny, nz) C order as the volumes' ravel(), so row f of the
+    # design matrix is the voxel at flat index f.
+    xx, yy, zz = np.meshgrid(ix, iy, iz, indexing="ij")
     coords = np.stack([xx.ravel(), yy.ravel(), zz.ravel()], axis=1)
     A_full = _poly_design_matrix(coords, spatial_order)
     A = A_full[idx]
@@ -339,3 +343,109 @@ def subtract_polynomial_background(
     for t in range(n_t):
         out[_frame_index(t)] = _corrected(volume[_frame_index(t)], background).astype(out_dtype)
     return (out, background) if return_background else out
+
+
+# Velocity background on static tissue (stage 0's derived contrasts and stage 6's measurements)
+
+def static_tissue_mask(
+    magnitude,
+    vx=None,
+    vy=None,
+    vz=None,
+    *,
+    exclude=None,
+    exclude_dilation_vox: int = 2,
+    std_percentile: float = 50.0,
+):
+    """Voxels of static tissue to fit a velocity background on (3D boolean).
+
+    - Inside the head: the time-mean *magnitude* above its Otsu threshold over all voxels (air
+      included, so the split is air / head rather than tissue / bright vessels). This also drops
+      the zero-filled air outside the scanner's reconstruction mask, which otherwise fills the
+      lowest speed percentile and pins the fit to zero.
+    - Away from *exclude* (vessel labels; any non-zero voxel, dilated by *exclude_dilation_vox*).
+    - With 4D velocity, a temporal velocity spread (√(σx² + σy² + σz²) over the cardiac frames)
+      below the head's *std_percentile*: flowing blood and CSF pulsate, static tissue carries
+      only noise.
+    """
+    from skimage.filters import threshold_otsu
+
+    mag = as_backend_array(magnitude).astype(np.float64)
+    if mag.ndim == 4:
+        mag = np.mean(mag, axis=-1)
+    host = to_numpy(mag)
+    finite = host[np.isfinite(host)]
+    if finite.size < 2 or float(finite.max()) <= float(finite.min()):
+        return np.zeros(mag.shape, dtype=bool)
+    mask = mag > float(threshold_otsu(finite))
+    if exclude is not None:
+        ex = as_backend_array(exclude) != 0
+        if int(exclude_dilation_vox) > 0:
+            ex = ndi.binary_dilation(ex, iterations=int(exclude_dilation_vox))
+        mask &= ~ex
+    if vx is not None and as_backend_array(vx).ndim == 4:
+        spread = np.sqrt(sum(np.var(as_backend_array(c), axis=-1) for c in (vx, vy, vz)))
+        if bool(np.any(mask)):
+            mask &= spread < np.percentile(spread[mask], float(std_percentile))
+    return mask
+
+
+def velocity_background_3vector(
+    vx,
+    vy,
+    vz,
+    magnitude,
+    *,
+    order: int = 2,
+    exclude=None,
+    std_percentile: float = 50.0,
+    static_percentile: float = 100.0,
+    max_voxels: int = 50000,
+    min_static_voxels: int = 1000,
+):
+    """The smooth background (eddy currents, residual concomitant fields) of a PC velocity field,
+    one polynomial of *order* per component, fitted on static tissue.
+
+    *vx*, *vy*, *vz*: 3D or 3D+t (time last) velocity components; the fit uses their temporal
+    mean, as the offsets do not change over the cycle. Static voxels: :func:`static_tissue_mask`
+    (head, away from *exclude*, low temporal spread), all of which enter the least-squares fit
+    (*static_percentile* < 100 keeps only the lowest |v̄|, but that trims the noise asymmetrically
+    and biases the fit towards zero: 0.8 mm/s at 90 %, 0.06 mm/s at 100 % on a synthetic
+    head with 2.7-4.2 mm/s of background and 15 mm/s frame noise). With fewer
+    than *min_static_voxels* static voxels the mask is dropped (the previous lowest-speed
+    selection, flagged in the info).
+
+    Returns ``((bg_x, bg_y, bg_z), info)``: 3D backgrounds to subtract from every frame, and a
+    dict with the number / fraction of static voxels, whether the mask was used, and per
+    component the RMS and max |background| over the static voxels (mm/s for mm/s input).
+    """
+    comps = [as_backend_array(c).astype(np.float64, copy=False) for c in (vx, vy, vz)]
+    means = [np.mean(c, axis=-1) if c.ndim == 4 else c for c in comps]
+    mask = static_tissue_mask(magnitude, *comps, exclude=exclude, std_percentile=std_percentile)
+    n_static = int(np.count_nonzero(mask))
+    use_mask = n_static >= int(min_static_voxels)
+    bgs = []
+    for m in means:
+        if use_mask:
+            bg = polynomial_background(m, order=order, static_percentile=static_percentile, signed=True,
+                                       mask=mask, max_voxels=max_voxels)
+        else:
+            # No usable static mask: the slowest quarter, but never the zero-filled air.
+            nonzero = as_backend_array(magnitude)
+            nonzero = (np.mean(nonzero, axis=-1) if nonzero.ndim == 4 else nonzero) > 0
+            bg = polynomial_background(m, order=order, static_percentile=25.0, signed=True,
+                                       mask=nonzero if bool(np.any(nonzero)) else None,
+                                       max_voxels=max_voxels)
+        bgs.append(bg)
+    info = {
+        "order": int(order),
+        "static_mask_used": bool(use_mask),
+        "n_static_voxels": n_static,
+        "static_fraction": float(n_static) / float(max(1, means[0].size)),
+    }
+    region = mask if use_mask else np.ones(means[0].shape, dtype=bool)
+    for name, bg in zip("xyz", bgs):
+        vals = bg[region]
+        info[f"rms_{name}"] = float(np.sqrt(np.mean(vals ** 2))) if vals.size else float("nan")
+        info[f"max_abs_{name}"] = float(np.max(np.abs(vals))) if vals.size else float("nan")
+    return tuple(bgs), info

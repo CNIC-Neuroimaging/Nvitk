@@ -252,6 +252,105 @@ def prepare_model_frame(
 
 
 # OLS and GLM
+def standardize_columns(
+    df: pd.DataFrame, columns: Sequence[str], *, skip: Sequence[str] = ()
+) -> tuple[pd.DataFrame, dict[str, tuple[float, float]]]:
+    """
+    Z-score the numeric *columns* of *df* that take more than two distinct values.
+
+    Binary indicators (sex, a 0/1 risk factor) and categoricals are left as they are, so their
+    coefficients stay "difference between the groups" while every continuous effect becomes "per
+    SD". That is the convention of a standardized regression table: the outcome is scaled too
+    (unless named in *skip*, as a binary GLM outcome must be), so an OLS coefficient reads as SD of
+    outcome per SD of predictor. Uses the sample SD (``ddof=1``) of the rows passed in, which are
+    the complete-case rows the model is fitted on.
+
+    Returns
+    -------
+    (frame, scales)
+        A copy with the scaled columns and ``{column: (mean, sd)}`` for each column scaled.
+    """
+    out = df.copy()
+    scales: dict[str, tuple[float, float]] = {}
+    skipped = {str(c) for c in skip}
+    for col in columns:
+        if col in skipped or col not in out.columns:
+            continue
+        series = out[col]
+        if not pd.api.types.is_numeric_dtype(series) or pd.api.types.is_bool_dtype(series):
+            continue
+        if series.nunique(dropna=True) <= 2:
+            continue
+        mean, sd = float(series.mean()), float(series.std())
+        if not np.isfinite(sd) or sd <= 0:
+            continue
+        out[col] = (series - mean) / sd
+        scales[str(col)] = (mean, sd)
+    return out, scales
+
+
+#: Covariance choices shared by OLS and GLM. ``"cluster"`` needs a cluster column.
+ROBUST_COV_TYPES: tuple[str, ...] = ("HC0", "HC1", "HC2", "HC3", "cluster")
+
+
+def _cov_kwargs(df: pd.DataFrame, robust: str | None, cluster: str | None) -> dict[str, Any]:
+    """``fit()`` keywords for a robust / cluster-robust covariance, validated against *df*."""
+    if not robust:
+        return {}
+    robust = str(robust)
+    if robust not in ROBUST_COV_TYPES:
+        raise ValueError(f"Unknown standard-error type {robust!r} (use one of {', '.join(ROBUST_COV_TYPES)}).")
+    if robust != "cluster":
+        return {"cov_type": robust}
+    if not cluster:
+        raise ValueError("Cluster-robust standard errors need a cluster column.")
+    col = _safe_col(cluster)
+    if col not in df.columns:
+        raise ValueError(f"Cluster column {cluster!r} is not in the frame.")
+    codes = pd.factorize(df[col])[0]
+    if len(set(codes)) < 2:
+        raise ValueError(f"Cluster column {cluster!r} has fewer than two clusters.")
+    return {"cov_type": "cluster", "cov_kwds": {"groups": codes}}
+
+
+def _prepare_scaled(
+    data: pd.DataFrame,
+    formula: str,
+    *,
+    required_columns: Sequence[str] | None,
+    dropna_columns: Sequence[str] | None,
+    robust: str | None,
+    cluster: str | None,
+    standardize: bool,
+    keep_outcome: bool,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Shared OLS / GLM preparation: complete cases (cluster column included), then scaling."""
+    required = list(required_columns or [])
+    if robust == "cluster" and cluster:
+        required.append(_safe_col(cluster))
+        if dropna_columns is not None:
+            dropna_columns = [*dropna_columns, _safe_col(cluster)]
+    df, meta = prepare_model_frame(
+        data, formula, required_columns=required, dropna_columns=dropna_columns
+    )
+    scales: dict[str, tuple[float, float]] = {}
+    if standardize:
+        lhs = str(formula).split("~", 1)[0].strip()
+        skip = [lhs] if keep_outcome else []
+        if robust == "cluster" and cluster:
+            skip.append(_safe_col(cluster))
+        df, scales = standardize_columns(df, formula_columns(df.columns, formula), skip=skip)
+    meta.update(
+        {
+            "robust": robust or None,
+            "cluster": _safe_col(cluster) if robust == "cluster" and cluster else None,
+            "standardized": bool(standardize),
+            "scales": {k: [m, s] for k, (m, s) in scales.items()},
+        }
+    )
+    return df, meta
+
+
 def fit_ols(
     *,
     data: pd.DataFrame,
@@ -259,6 +358,8 @@ def fit_ols(
     required_columns: Sequence[str] | None = None,
     dropna_columns: Sequence[str] | None = None,
     robust: str | None = None,
+    cluster: str | None = None,
+    standardize: bool = False,
     fit_kwargs: dict[str, Any] | None = None,
 ) -> tuple[Any, pd.DataFrame, dict[str, Any]]:
     """
@@ -267,25 +368,32 @@ def fit_ols(
     Parameters
     ----------
     robust : str, optional
-        Heteroscedasticity-consistent covariance type (``"HC0"`` ... ``"HC3"``). Worth setting when
-        the residual spread grows with the fitted value; it changes the standard errors, not the
+        Heteroscedasticity-consistent covariance type (``"HC0"`` ... ``"HC3"``), or ``"cluster"``
+        for standard errors that allow correlation within *cluster* (both sides of one subject
+        pooled as two rows, for instance). Either changes the standard errors, not the
         coefficients.
+    cluster : str, optional
+        Column whose levels are the clusters, for ``robust="cluster"``.
+    standardize : bool
+        Z-score every continuous column of the formula, the outcome included, on the complete-case
+        rows (see :func:`standardize_columns`), so coefficients read as SD per SD.
 
     Returns
     -------
     (result, model_df, metadata)
         Shaped like :func:`~nvitk.stats.mixedlm.fit_or_load_mixedlm` so callers are interchangeable.
+        With *standardize*, ``model_df`` holds the scaled values the model was fitted on.
     """
     import statsmodels.formula.api as smf
 
-    df, meta = prepare_model_frame(
-        data, formula, required_columns=required_columns, dropna_columns=dropna_columns
+    df, meta = _prepare_scaled(
+        data, formula, required_columns=required_columns, dropna_columns=dropna_columns,
+        robust=robust, cluster=cluster, standardize=standardize, keep_outcome=False,
     )
     kwargs = dict(fit_kwargs or {})
-    if robust:
-        kwargs["cov_type"] = robust
+    kwargs.update(_cov_kwargs(df, robust, cluster))
     result = smf.ols(formula, data=df).fit(**kwargs)
-    meta.update({"engine": ANALYSIS_OLS, "robust": robust})
+    meta.update({"engine": ANALYSIS_OLS})
     return result, df, meta
 
 
@@ -297,6 +405,9 @@ def fit_glm(
     link: str | None = None,
     required_columns: Sequence[str] | None = None,
     dropna_columns: Sequence[str] | None = None,
+    robust: str | None = None,
+    cluster: str | None = None,
+    standardize: bool = False,
     fit_kwargs: dict[str, Any] | None = None,
 ) -> tuple[Any, pd.DataFrame, dict[str, Any]]:
     """
@@ -305,14 +416,22 @@ def fit_glm(
     The link is where the non-linearity lives: predictors combine linearly on the link scale, and
     the fitted values are mapped back through its inverse. Coefficients are therefore effects *on
     the link scale*: log-odds for a logit link, log-ratios for a log link.
+
+    *robust*, *cluster* and *standardize* work as in :func:`fit_ols`, except that the outcome is
+    only scaled for the Gaussian family: a logistic model with standardized predictors gives
+    log-odds (exponentiated: odds ratios) per SD.
     """
     import statsmodels.formula.api as smf
 
-    df, meta = prepare_model_frame(
-        data, formula, required_columns=required_columns, dropna_columns=dropna_columns
-    )
     family_obj, spec, link_name = _build_family(family, link)
-    result = smf.glm(formula, data=df, family=family_obj).fit(**dict(fit_kwargs or {}))
+    df, meta = _prepare_scaled(
+        data, formula, required_columns=required_columns, dropna_columns=dropna_columns,
+        robust=robust, cluster=cluster, standardize=standardize,
+        keep_outcome=spec.key != "gaussian",
+    )
+    kwargs = dict(fit_kwargs or {})
+    kwargs.update(_cov_kwargs(df, robust, cluster))
+    result = smf.glm(formula, data=df, family=family_obj).fit(**kwargs)
     meta.update(
         {
             "engine": ANALYSIS_GLM,
@@ -323,6 +442,26 @@ def fit_glm(
         }
     )
     return result, df, meta
+
+
+def scale_note(meta: Mapping[str, Any]) -> str:
+    """One line describing a standardized fit's coefficient scale, or ``""``."""
+    if not meta.get("standardized"):
+        return ""
+    if meta.get("engine") == ANALYSIS_GLM and meta.get("family") != "gaussian":
+        unit = {"logit": "log-odds", "log": "log-ratio"}.get(str(meta.get("link")), "link-scale change")
+        return f"Standardized: continuous predictors z-scored, coefficients are {unit} per SD"
+    return "Standardized: continuous variables z-scored, coefficients are SD of outcome per SD"
+
+
+def cov_note(meta: Mapping[str, Any]) -> str:
+    """One line naming a non-classical covariance, or ``""``."""
+    robust = meta.get("robust")
+    if not robust:
+        return ""
+    if robust == "cluster":
+        return f"Std. errors: cluster-robust by {meta.get('cluster')}"
+    return f"Std. errors: {robust}"
 
 
 # Non-linear least squares
@@ -543,6 +682,9 @@ def _statsmodels_info_dict(result: Any, *, outcome_name: str, meta: Mapping[str,
     if meta.get("engine") == ANALYSIS_GLM:
         header["family"] = meta.get("family_label")
         header["link"] = meta.get("link_label")
+    notes = [n for n in (scale_note(meta), cov_note(meta)) if n]
+    if notes:
+        header["notes"] = notes
 
     fit_stats: dict[str, Any] = {}
     for attr in ("llf", "aic", "bic"):
@@ -611,6 +753,11 @@ def model_info_dict(
         from .r_gam import mrf_info_dict
 
         return mrf_info_dict(result, outcome_name=outcome_name, group_name=group_name, meta=meta)
+
+    if engine == "bayes":
+        from .bayes_hier import bayes_info_dict
+
+        return bayes_info_dict(result, outcome_name=outcome_name, meta=meta)
 
     if engine == "lmrob":
         from .r_robust import lmrob_info_dict

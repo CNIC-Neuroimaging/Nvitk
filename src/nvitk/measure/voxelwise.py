@@ -661,7 +661,7 @@ def cohort_subjects(repo: Any, pipeline_id: str) -> set[str]:
     ------
     ValueError
         If *pipeline_id* is not registered, listing the ids that are: a plain "not found" would not
-        reveal that the real ids are ``qvtpy`` and ``4dflow_v3`` rather than ``qvtpy_v3``.
+        reveal that the real ids are ``qvtpy`` and ``4dflow_v1`` rather than ``qvtpy_v1``.
     """
     token = str(pipeline_id).strip()
     if not token:
@@ -703,7 +703,7 @@ class CohortOption:
     label: str = ""
 
     def describe(self) -> str:
-        """``4dflow_v3  513 subjects  (qvtpy, latest, v3)``: one line for a listing or a combo."""
+        """``4dflow_v1  513 subjects  (qvtpy, latest, v1)``: one line for a listing or a combo."""
         text = f"{self.pipeline_id}  ·  {self.n_subjects} subject(s)"
         if self.aliases:
             text += f"  ·  aka {', '.join(self.aliases)}"
@@ -754,7 +754,7 @@ def available_cohorts(repo: Any) -> list[CohortOption]:
 
     Counts are what ``--cohort <id>`` would select, which is not the same as counting
     ``image_measurements.pipeline_id`` values: the manifest resolves aliases, so ``qvtpy`` is
-    ``4dflow_v3``. Pipeline ids that appear in the data but are *not* registered are listed too and
+    ``4dflow_v1``. Pipeline ids that appear in the data but are *not* registered are listed too and
     marked unselectable: silently omitting them would make a 514-row group look like it never
     existed, and silently counting them would promise a ``--cohort`` value that raises.
 

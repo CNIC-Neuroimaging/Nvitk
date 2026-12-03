@@ -12,7 +12,7 @@ are not.
 So this deletes exactly two things:
 
 ===================================  =========================================================
-``image_measurements``               rows whose ``pipeline_id`` is ``4dflow_v3`` (stage-6
+``image_measurements``               rows whose ``pipeline_id`` is ``4dflow_v1`` (stage-6
                                      hemodynamics) or ``qvtpy`` (stage-9 automatic QC)
 ``clinical_measurements``            the three subject-level autoQC variables
                                      (``qc_ap_share``, ``qc_ap_flag``, ``qc_subject_flag``)
@@ -54,7 +54,7 @@ from nvitk.pipes.qvtpy.stage9_autoqc import QC_VARIABLES
 log = Logger()
 
 #: qvtpy writes its measurements under two pipeline ids: stage 6 publishes the hemodynamics as
-#: ``4dflow_v3``, stage 9 publishes the automatic QC variables as ``qvtpy``. Morphometrics
+#: ``4dflow_v1``, stage 9 publishes the automatic QC variables as ``qvtpy``. Morphometrics
 #: (``tof_morpho_v1``) are deliberately absent: they come from the TOF acquisition, not the 4D
 #: flow, and stay valid when the flow scan does not.
 IMAGE_PIPELINES: tuple[str, ...] = (QVTPY_PIPELINE_ID, "qvtpy")

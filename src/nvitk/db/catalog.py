@@ -568,6 +568,24 @@ class DatasetCatalog:
         write_json(self.variables_manifest_path, self.variables_manifest)
         self.refresh()
 
+    def unregister_variables(self, variable_ids: Iterable[str], *, table: str | None = None) -> list[str]:
+        """Remove the entries of *variable_ids* (only those of *table* when given) from the variables
+        manifest; returns the ids removed."""
+        wanted = {str(v) for v in variable_ids}
+        current = list(self.variables_manifest.get("variables", []))
+        keep, removed = [], []
+        for item in current:
+            if str(item.get("variable_id")) in wanted and (table is None or item.get("table") == table):
+                removed.append(str(item["variable_id"]))
+            else:
+                keep.append(item)
+        if removed:
+            self.variables_manifest["variables"] = keep
+            self.variables_manifest["last_updated"] = utc_now_iso()
+            write_json(self.variables_manifest_path, self.variables_manifest)
+            self.refresh()
+        return removed
+
     def _merge_variable_entry(self, existing: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
         """Merge *new* onto *existing*: union+de-dupe ``aliases``, and for every other key skip empty
         strings/lists/None in *new* so a partial update never blanks out existing metadata."""

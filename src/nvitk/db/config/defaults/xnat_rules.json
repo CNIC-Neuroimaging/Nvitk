@@ -1,0 +1,55 @@
+{
+  "$schema": "nvitk-xnat-rules/1",
+  "name": "default",
+  "description": "Packaged starting point of a dataset's xnat_rules.json: no projects, an empty rule set, and nvitk's own pipeline result bundles.",
+  "default_visit_label": "",
+  "default_classifier": "default",
+  "visit_labels": {},
+  "classifiers": {
+    "default": {
+      "quality": {
+        "accept": [
+          "usable"
+        ],
+        "strip": false
+      },
+      "rules": []
+    }
+  },
+  "projects": {},
+  "sequence_aliases": {},
+  "asset_slots": {},
+  "asset_slot_labels": {
+    "pipeline_eicab": "eICAB results",
+    "pipeline_qvtpy": "QVTPy results",
+    "pipeline_4dflows": "4DFlows results"
+  },
+  "pipeline_resources": {
+    "eicab": {
+      "asset_slot": "pipeline_eicab",
+      "pipeline_id": "eicab_v1",
+      "name": "eICAB",
+      "bundle": true,
+      "gui": true
+    },
+    "qvtpy": {
+      "asset_slot": "pipeline_qvtpy",
+      "pipeline_id": "qvtpy_v1",
+      "name": "QVTPy",
+      "bundle": true,
+      "gui": true
+    },
+    "4dflows": {
+      "asset_slot": "pipeline_4dflows",
+      "pipeline_id": "4dflows_v1",
+      "name": "4DFlows",
+      "bundle": false,
+      "gui": true
+    }
+  },
+  "pipeline_filter_slots": [
+    "pipeline_eicab",
+    "pipeline_qvtpy",
+    "pipeline_4dflows"
+  ]
+}

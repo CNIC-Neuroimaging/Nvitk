@@ -20,13 +20,13 @@ from nvitk.core.exceptions import BackendUnavailableError
 from nvitk.core.logger import Logger
 
 from .pipeline_assets import (
-    QVTPY_PIPELINE_RESOURCES,
-    GUI_PIPELINE_RESOURCES,
     XNAT_RESOURCE_EICAB,
     XNAT_RESOURCE_QVTPY,
     _bundle_asset_row,
+    bundle_resources,
     describe_local_eicab_resource,
     describe_local_qvtpy_resource,
+    gui_resources,
     resource_label_to_asset_slot,
 )
 from .repo import DataRepo
@@ -296,7 +296,7 @@ def sync_xnat_pipeline_resources(
     subjects: str | Iterable[str] | None = None,
     subjects_file: str | Path | None = None,
     id_type: str = "subject",
-    resources: Iterable[str] = QVTPY_PIPELINE_RESOURCES,
+    resources: Iterable[str] | None = None,
     download_root: str | Path | None = None,
     download_resources: bool = False,
     overwrite_downloads: bool = False,
@@ -325,7 +325,8 @@ def sync_xnat_pipeline_resources(
             )
             subject_source = f"sessions:{project_id}"
 
-    resource_labels = [str(r).strip().lower() for r in resources if str(r).strip()]
+    resource_labels = [str(r).strip().lower() for r in (bundle_resources() if resources is None else resources)
+                       if str(r).strip()]
     batch = source_batch_id or f"xnat_pipeline_{utc_now_iso().replace(':', '').replace('-', '')}"
     rows: list[dict[str, Any]] = []
     n_checked = 0
@@ -466,13 +467,14 @@ def list_pipeline_assets_for_subject(
     if assets.empty:
         return assets
 
-    slots = {resource_label_to_asset_slot(r) for r in GUI_PIPELINE_RESOURCES}
+    gui_labels = gui_resources()
+    slots = {resource_label_to_asset_slot(r) for r in gui_labels}
     bundle = pd.DataFrame()
     if "asset_slot" in assets.columns:
         bundle = assets[assets["asset_slot"].astype(str).isin(slots)].copy()
     elif "resource_label" in assets.columns:
         bundle = assets[
-            assets["resource_label"].astype(str).str.lower().isin(GUI_PIPELINE_RESOURCES)
+            assets["resource_label"].astype(str).str.lower().isin(gui_labels)
         ].copy()
 
     # Collapse per-file 4dflows assets into one downloadable pipeline row.

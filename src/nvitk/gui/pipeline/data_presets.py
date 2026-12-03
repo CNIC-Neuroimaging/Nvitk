@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -11,11 +10,11 @@ from typing import Any
 NIFTI_SUFFIXES = (".nii.gz", ".nii")
 QVTPY_PIPELINE_BUNDLE_DIRS: tuple[str, ...] = ("eicab", "qvtpy")
 
-# PESA-Fat on disk:  NIFTI_ROOT / <cohort> / PESA* / *.nii.gz
-#                    RESULTS_ROOT / <cohort> / res_* / PESA* / ...
-PESA_FAT_SUBJECT_GLOBS: tuple[str, ...] = ("PESA*",)
+def _dataset_config() -> Any:
+    """The dataset config in force (its ``local_presets`` and ``cohort_dir_rules``)."""
+    from nvitk.db.config.dataset_config import load_dataset_config
 
-_COHORT_WEEK_RE = re.compile(r"^\d{6}_Week\d+$", re.IGNORECASE)
+    return load_dataset_config()
 
 
 @dataclass(frozen=True)
@@ -29,7 +28,9 @@ class PipelinePresetSpec:
     subject_globs: tuple[str, ...]
     show_batch: bool
     default_batch: str
-    pesa_fat_layout: bool = False
+    pesa_health_layout: bool = False
+    #: Literal roots (``{"dicom", "nifti", "results"}``), for a pipeline without a config module.
+    roots: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass
@@ -43,7 +44,7 @@ class PipelineRoots:
     layout: str
     batch: str | None
     subject_globs: tuple[str, ...]
-    pesa_fat_layout: bool = False
+    pesa_health_layout: bool = False
 
     def subject_dicom_dir(self, subject: str) -> Path:
         """*subject*'s DICOM directory under this preset's DICOM root."""
@@ -75,58 +76,66 @@ class LocalAsset:
     path: Path
 
 
-PRESET_REGISTRY: tuple[PipelinePresetSpec, ...] = (
-    PipelinePresetSpec(
-        "qvtpy",
-        "QVTpy (4D flow)",
-        "nvitk.pipes.qvtpy.config",
-        layout="flat",
-        subject_globs=("PESA*",),
-        show_batch=False,
-        default_batch="",
-    ),
-    PipelinePresetSpec(
-        "pesa_fat",
-        "PESA-Fat (Dixon + CT-PET)",
-        "nvitk.pipes.pesa_fat.common.paths",
-        layout="batch",
-        subject_globs=PESA_FAT_SUBJECT_GLOBS,
-        show_batch=True,
-        default_batch="",
-        pesa_fat_layout=True,
-    ),
-    PipelinePresetSpec(
-        "pesa_fat_ctpet",
-        "PESA-Fat CT-PET v5",
-        "nvitk.pipes.pesa_fat.common.paths",
-        layout="batch",
-        subject_globs=PESA_FAT_SUBJECT_GLOBS,
-        show_batch=True,
-        default_batch="",
-        pesa_fat_layout=True,
-    ),
-    PipelinePresetSpec(
-        "pesa_fat_dixon",
-        "PESA-Fat Dixon v5",
-        "nvitk.pipes.pesa_fat.common.paths",
-        layout="batch",
-        subject_globs=PESA_FAT_SUBJECT_GLOBS,
-        show_batch=True,
-        default_batch="",
-        pesa_fat_layout=True,
-    ),
+def _preset_from_config(entry: dict[str, Any]) -> PipelinePresetSpec:
+    return PipelinePresetSpec(
+        preset_id=str(entry["preset_id"]),
+        label=str(entry.get("label") or entry["preset_id"]),
+        config_module=str(entry.get("config_module") or ""),
+        layout=str(entry.get("layout") or "flat"),
+        subject_globs=tuple(str(g) for g in entry.get("subject_globs") or ("*",)),
+        show_batch=bool(entry.get("show_batch", False)),
+        default_batch=str(entry.get("default_batch") or ""),
+        pesa_health_layout=bool(entry.get("pesa_health_layout", False)),
+        roots=tuple((str(k), str(v)) for k, v in dict(entry.get("roots") or {}).items()),
+    )
+
+
+#: nvitk's own pipelines the Data browser can walk on disk: their roots come from ``sge.json``
+#: through the pipeline's config module, so nothing about them belongs to a dataset.
+BUILTIN_PRESETS: tuple[dict[str, Any], ...] = (
+    {"preset_id": "qvtpy", "label": "QVTPy (4D flow)", "config_module": "nvitk.pipes.qvtpy.config",
+     "layout": "flat", "subject_globs": ["*"]},
+    {"preset_id": "pesa_health", "label": "PESA-Health (Dixon + CT-PET)",
+     "config_module": "nvitk.pipes.pesa_health.common.paths", "layout": "batch", "subject_globs": ["*"],
+     "show_batch": True, "pesa_health_layout": True},
 )
 
 
+def preset_registry() -> tuple[PipelinePresetSpec, ...]:
+    """The built-in presets, then the current dataset's ``local_presets`` (same id: the dataset's wins)."""
+    entries: dict[str, dict[str, Any]] = {str(e["preset_id"]): dict(e) for e in BUILTIN_PRESETS}
+    try:
+        for entry in _dataset_config().local_presets:
+            pid = str(entry.get("preset_id") or "")
+            if pid:
+                entries[pid] = {**entries.get(pid, {}), **dict(entry)}
+    except Exception:  # noqa: BLE001 (an unreadable dataset config keeps the built-ins)
+        pass
+    return tuple(_preset_from_config(e) for e in entries.values())
+
+
+def _pesa_health_subject_globs() -> tuple[str, ...]:
+    return next((p.subject_globs for p in preset_registry() if p.pesa_health_layout), ("*",))
+
+
+def __getattr__(name: str) -> Any:
+    """``PRESET_REGISTRY`` / ``PESA_HEALTH_SUBJECT_GLOBS``, read from the current dataset on access."""
+    if name == "PRESET_REGISTRY":
+        return preset_registry()
+    if name == "PESA_HEALTH_SUBJECT_GLOBS":
+        return _pesa_health_subject_globs()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 def list_pipeline_preset_ids() -> list[str]:
-    """Ids of every registered pipeline data-browser preset, in registry order."""
-    return [p.preset_id for p in PRESET_REGISTRY]
+    """Ids of every Data-browser preset, in registry order."""
+    return [p.preset_id for p in preset_registry()]
 
 
 def get_pipeline_preset(preset_id: str) -> PipelinePresetSpec:
-    """Look up the registered :class:`PipelinePresetSpec` for *preset_id*; raises ``KeyError``
-    (listing known ids) if unregistered."""
-    for spec in PRESET_REGISTRY:
+    """Look up the :class:`PipelinePresetSpec` for *preset_id*; raises ``KeyError`` (listing known
+    ids) if there is none."""
+    for spec in preset_registry():
         if spec.preset_id == preset_id:
             return spec
     known = ", ".join(list_pipeline_preset_ids())
@@ -143,18 +152,14 @@ def _path_from_config(mod: Any, name: str) -> Path | None:
 
 
 def _is_cohort_dir_name(name: str) -> bool:
-    """Cohort folder under NIFTI/DICOM/RESULTS roots (not a PESA subject)."""
-    if not name or name.startswith(".") or name.startswith("res_"):
-        return False
-    if name.upper().startswith("PESA"):
-        return False
-    if _COHORT_WEEK_RE.match(name):
-        return True
-    if name.upper().startswith("DIXON_"):
-        return True
-    if name.startswith("Visit-"):
-        return True
-    return False
+    """Cohort (batch) folder under the NIFTI/DICOM/RESULTS roots of a batch layout: by the dataset
+    config's ``cohort_dir_rules`` when it has any, else every visible folder that is not a results
+    stage (``res_*``): a batch layout is ``<root>/<batch>/<subject>`` by definition."""
+    cfg = _dataset_config()
+    rules = cfg.cohort_dir_rules or {}
+    if any(rules.get(k) for k in ("accept_regex", "accept_upper_prefixes", "accept_prefixes")):
+        return cfg.is_cohort_dir_name(name)
+    return bool(name) and not name.startswith(".") and not name.startswith("res_")
 
 
 def list_local_cohorts(
@@ -163,7 +168,7 @@ def list_local_cohorts(
     dicom_root = None,
     results_root = None,
 ) -> list[str]:
-    """Discover cohort folders (e.g. ``202602_Week1``) at the roots of a PESA-Fat tree."""
+    """Discover cohort folders (e.g. ``202602_Week1``) at the roots of a PESA-Health tree."""
     found = set()
     for raw in (nifti_root, dicom_root, results_root):
         if raw is None:
@@ -178,12 +183,12 @@ def list_local_cohorts(
 
 
 def _cohort_has_pesa_subjects(nifti_root: Path, cohort: str) -> bool:
-    """True if *cohort*'s NIfTI folder contains any PESA-Fat subject directories."""
+    """True if *cohort*'s NIfTI folder contains any subject directories."""
     base = nifti_root / cohort
-    return bool(_list_subject_dirs(base, PESA_FAT_SUBJECT_GLOBS))
+    return bool(_list_subject_dirs(base, _pesa_health_subject_globs()))
 
 
-def resolve_pesa_fat_batch(
+def resolve_pesa_health_batch(
     *,
     nifti_root: Path,
     dicom_root: Path,
@@ -218,18 +223,25 @@ def load_preset_roots(
 ) -> PipelineRoots:
     """Load default roots from a pipeline config, with optional overrides."""
     spec = get_pipeline_preset(preset_id)
-    mod = importlib.import_module(spec.config_module)
-    d_root = Path(dicom_root).expanduser() if dicom_root else _path_from_config(mod, "DEFAULT_DICOM_ROOT")
-    n_root = Path(nifti_root).expanduser() if nifti_root else _path_from_config(mod, "DEFAULT_NIFTI_ROOT")
-    r_root = Path(results_root).expanduser() if results_root else _path_from_config(mod, "DEFAULT_RESULTS_ROOT")
+    literal = dict(spec.roots)
+    mod = importlib.import_module(spec.config_module) if spec.config_module else None
+
+    def _default(key: str, attr: str) -> Path | None:
+        if literal.get(key):
+            return Path(literal[key]).expanduser()
+        return _path_from_config(mod, attr) if mod is not None else None
+
+    d_root = Path(dicom_root).expanduser() if dicom_root else _default("dicom", "DEFAULT_DICOM_ROOT")
+    n_root = Path(nifti_root).expanduser() if nifti_root else _default("nifti", "DEFAULT_NIFTI_ROOT")
+    r_root = Path(results_root).expanduser() if results_root else _default("results", "DEFAULT_RESULTS_ROOT")
     if d_root is None or n_root is None or r_root is None:
         raise ValueError(
             f"Pipeline {preset_id!r} is missing DEFAULT_DICOM_ROOT, DEFAULT_NIFTI_ROOT, "
             "or DEFAULT_RESULTS_ROOT in its config."
         )
     batch_val = (batch if batch is not None else spec.default_batch or "").strip() or None
-    if spec.pesa_fat_layout:
-        batch_val = resolve_pesa_fat_batch(
+    if spec.pesa_health_layout:
+        batch_val = resolve_pesa_health_batch(
             nifti_root=n_root,
             dicom_root=d_root,
             results_root=r_root,
@@ -246,7 +258,7 @@ def load_preset_roots(
         layout=spec.layout,
         batch=batch_val,
         subject_globs=spec.subject_globs,
-        pesa_fat_layout=spec.pesa_fat_layout,
+        pesa_health_layout=spec.pesa_health_layout,
     )
 
 

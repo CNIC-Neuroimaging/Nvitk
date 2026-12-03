@@ -105,16 +105,26 @@ QC_SCORE_FLAG_BELOW: float = 0.5
 
 #: AutoQC mass-balance checks: ``(rule_key, anchor_nodes, tolerance)``.
 #: Rules come from :data:`~nvitk.stats.vessel_network.CONSERVATION_RULES`. Communicating-artery
-#: terms are dropped (unsigned LOC flows), so ICA and BA->PCA balances reduce to the classical
-#: parent -> daughters check used by the QVT validation paper. Residuals are written onto every
-#: *anchor* vessel so arterial parents, VAs/PCAs and the venous confluence all colour in the GUI.
+#: terms (the PComms) enter for subjects whose flows are **signed** (stage 6 since 2026-12-03:
+#: PComm positive = ICA -> PCA, so it leaves the carotid balance and joins the P1 at the P1/P2
+#: junction; an absent PComm counts as 0). For subjects published before that, as unsigned
+#: magnitudes, they are dropped, the carotid balances reduce to the classical parent -> daughters
+#: check of the QVT validation paper, and the P1 + PComm -> P2 junctions (:data:`SIGNED_ONLY_RULES`)
+#: are skipped. The basilar balance runs to the P1s, upstream of the PComms. Residuals are written onto every *anchor* vessel so arterial
+#: parents, VAs/PCAs and the venous confluence all colour in the GUI.
 AUTOQC_CONSERVATION: tuple[tuple[str, tuple[str, ...], float], ...] = (
     ("left_carotid_split", ("lica",), CONSERVATION_TOL_ARTERIAL),
     ("right_carotid_split", ("rica",), CONSERVATION_TOL_ARTERIAL),
     ("basilar_inflow", ("basi", "lva", "rva"), CONSERVATION_TOL_ARTERIAL),
     ("posterior_split", ("basi", "lpca", "rpca"), CONSERVATION_TOL_DISTAL),
+    ("left_pca_junction", ("lpca2",), CONSERVATION_TOL_DISTAL),
+    ("right_pca_junction", ("rpca2",), CONSERVATION_TOL_DISTAL),
     ("venous_drainage", ("sss", "strs", "lts", "rts"), CONSERVATION_TOL_VENOUS),
 )
+
+#: Balances that mean nothing without a direction on their communicating term: evaluated only for
+#: subjects whose flows are signed (unsigned, a fetal PCA's P1 + |PComm| would never close).
+SIGNED_ONLY_RULES: frozenset[str] = frozenset({"left_pca_junction", "right_pca_junction"})
 
 #: Vessels held out of the along-segment flow CV. Empty by default: the check runs on **every**
 #: vessel the station profile carries, one CV per vessel, along that vessel's own trunk centerline.
@@ -204,7 +214,8 @@ def compute_vessel_qc(
     if missing:
         raise ValueError(f"flows is missing {', '.join(sorted(missing))}.")
 
-    out = flows.loc[:, ["subject_uid", "region_id", "value"]].copy()
+    keep = ["subject_uid", "region_id", "value"] + (["signed"] if "signed" in flows.columns else [])
+    out = flows.loc[:, keep].copy()
     out["subject_uid"] = out["subject_uid"].astype(str)
     out["region_id"] = out["region_id"].astype(str)
     values = pd.to_numeric(out["value"], errors="coerce")
@@ -317,6 +328,8 @@ def _autoqc_conservation_specs(
         ("right_carotid_split", ("rica",), arterial),
         ("basilar_inflow", ("basi", "lva", "rva"), arterial),
         ("posterior_split", ("basi", "lpca", "rpca"), distal),
+        ("left_pca_junction", ("lpca2",), distal),
+        ("right_pca_junction", ("rpca2",), distal),
         ("venous_drainage", ("sss", "strs", "lts", "rts"), venous),
     )
 
@@ -328,8 +341,11 @@ def _conservation_columns(
     Relative conservation residual and the tolerance that scored it, per vessel row.
 
     Each :data:`AUTOQC_CONSERVATION` rule is evaluated as
-    ``(Σ inflow - Σ outflow) / Σ inflow`` (communicating-artery terms dropped: LOC flows are
-    unsigned). The residual is written onto every anchor vessel for that rule. When a vessel
+    ``(Σ inflow - Σ outflow) / Σ inflow``. A rule's signed terms (the PComms) are used for
+    subjects whose flows are all signed (``frame["signed"]``), with an unmeasured PComm taken as
+    0; for unsigned subjects they are dropped. The denominator is the sum of the positive-coefficient
+    terms other than the signed ones (the arterial inlets), so a PComm feeding the circle backwards
+    cannot shrink it. The residual is written onto every anchor vessel for that rule. When a vessel
     participates in more than one rule (the basilar is both VA confluence and PCA split), the
     **worst** residual by magnitude is kept, together with that rule's class tolerance.
     """
@@ -341,6 +357,11 @@ def _conservation_columns(
         .dropna(subset=["node"])
         .pivot_table(index="subject_uid", columns="node", values="flow_ml_min", aggfunc="mean")
     )
+    if "signed" in frame.columns:
+        signed_subject = frame.groupby(frame["subject_uid"].astype(str))["signed"].agg(
+            lambda v: bool(len(v)) and bool(pd.Series(v).fillna(False).astype(bool).all()))
+    else:
+        signed_subject = pd.Series(dtype=bool)
 
     # subject -> node -> (residual, tol)
     best: dict[tuple[str, str], tuple[float, float]] = {}
@@ -349,6 +370,7 @@ def _conservation_columns(
         if rule is None:
             continue
         terms = {n: c for n, c in rule.terms.items() if n not in rule.signed_terms}
+        signed_terms = {n: c for n, c in rule.terms.items() if n in rule.signed_terms}
         missing = [n for n in terms if n not in wide.columns]
         if missing:
             log.info(
@@ -357,11 +379,18 @@ def _conservation_columns(
             )
             continue
         for subject, row in wide.iterrows():
+            is_signed = bool(signed_subject.get(str(subject), False))
+            if rule_key in SIGNED_ONLY_RULES and not is_signed:
+                continue
             values = {n: float(row[n]) for n in terms}
             if not all(np.isfinite(v) for v in values.values()):
                 continue
             residual = sum(c * values[n] for n, c in terms.items())
             inflow = sum(values[n] for n, c in terms.items() if c > 0)
+            if signed_terms and is_signed:
+                for n, c in signed_terms.items():
+                    v = float(row[n]) if n in wide.columns else float("nan")
+                    residual += c * (v if np.isfinite(v) else 0.0)
             if abs(inflow) < 1e-9:
                 continue
             rel = float(residual / inflow)
@@ -1082,8 +1111,14 @@ def load_flow_measurements(
     out = rows.loc[:, ["subject_uid", "region_id", value_column]].rename(
         columns={value_column: "value"}
     )
+    # Flows from stage 6 since 2026-12-03 are signed (oriented planes); their source_table says so.
+    from nvitk.pipes.qvtpy.common.db_publish import SIGNED_SOURCE_PREFIX
+
+    source = rows["source_table"].astype(str) if "source_table" in rows.columns else pd.Series("", index=rows.index)
+    out["signed"] = source.str.startswith(SIGNED_SOURCE_PREFIX).to_numpy()
     # One subject can carry several frames of the same vessel; the QC works on the time-average.
-    return out.groupby(["subject_uid", "region_id"], as_index=False)["value"].mean()
+    return out.groupby(["subject_uid", "region_id"], as_index=False).agg(
+        value=("value", "mean"), signed=("signed", "all"))
 
 
 def purge_subject_qc(

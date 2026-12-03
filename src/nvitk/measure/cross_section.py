@@ -43,6 +43,10 @@ class CrossSectionResult:
     plane_res: int
     radius_vox: float = _DEFAULT_RADIUS_VOX
     intensity_2d: np.ndarray | None = None
+    #: Unit plane normal in millimetres along the image axes: what through-plane velocity is
+    #: projected on (:func:`masked_plane_velocity_series`). ``u`` / ``v`` are then the voxel
+    #: displacements of one grid unit, and ``pixel_spacing_mm`` the plane's pixel size in mm.
+    normal_mm: np.ndarray | None = None
 
 
 def plane_basis_from_tangent(tangent: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -62,6 +66,35 @@ def plane_basis_from_tangent(tangent: np.ndarray) -> tuple[np.ndarray, np.ndarra
     v = np.cross(t, u)
     v = v / (float(np.linalg.norm(v)) + 1e-12)
     return u.astype(np.float64), v.astype(np.float64)
+
+
+def physical_plane_frame(
+    tangent: np.ndarray,
+    voxel_spacing: tuple[float, float, float],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """The cross-section plane of a centerline *tangent* (voxel units), built in millimetres.
+
+    Returns ``(normal_mm, u_step, v_step, step_mm)``: the unit normal in mm along the image axes,
+    and the voxel displacements of one grid unit along the plane's two in-plane axes, each
+    ``step_mm`` (the finest voxel spacing) long. On anisotropic voxels a plane built in voxel
+    indices is neither perpendicular to the vessel nor sampled on square pixels; this one is
+    both, so area, circularity and the through-plane projection need no tilt correction. On
+    isotropic voxels it is the voxel-index plane.
+    """
+    sp = as_backend_array(voxel_spacing).astype(np.float64).reshape(-1)[:3]
+    t = as_backend_array(tangent).astype(np.float64).reshape(3) * sp
+    norm = float(np.linalg.norm(t))
+    t = t / norm if norm > 1e-9 else np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    u_mm, v_mm = plane_basis_from_tangent(t)
+    step = float(np.min(sp))
+    return t, u_mm * (step / sp), v_mm * (step / sp), step
+
+
+def plane_pixel_mm(radius_vox: float, plane_res: int, step_mm: float) -> float:
+    """Side of one plane pixel in mm: the grid spans ±*radius_vox* grid units (``step_mm`` each)
+    with *plane_res* samples, i.e. ``2 r / (res − 1)`` units apart."""
+    n = max(2, int(plane_res))
+    return float(step_mm) * 2.0 * float(radius_vox) / float(n - 1)
 
 
 def tilt_corrected_spacing_mm(
@@ -161,13 +194,14 @@ def cross_section_at_point(
     interpolated onto it, and (without resegmentation) the volume mask is
     nearest-neighbor sampled onto the same fine grid so overlays coincide.
     """
-    u, v = plane_basis_from_tangent(tangent)
+    normal_mm, u, v, step_mm = physical_plane_frame(tangent, voxel_spacing)
     res_meas = resolve_plane_res(
         radius_vox,
         cross_section_res=cross_section_res,
         interp_vals=interp_vals,
         supersampling=cs_supersampling,
     )
+    pixel_mm = plane_pixel_mm(radius_vox, res_meas, step_mm)
     center = as_backend_array(center_xyz).astype(np.float64).reshape(3)
     tang = as_backend_array(tangent).astype(np.float64).reshape(3)
 
@@ -193,13 +227,7 @@ def cross_section_at_point(
         mask = _mask_from_volume_seg_slice(seg_sl, volume_label_id)
         circ = _circularity_proxy(mask)
 
-    area_mm2 = _cross_section_area_mm2(
-        mask,
-        voxel_spacing=voxel_spacing,
-        tangent=tang,
-        plane_res=res_meas,
-        radius_vox=radius_vox,
-    )
+    area_mm2 = _cross_section_area_mm2(mask, pixel_mm=pixel_mm)
     return CrossSectionResult(
         mask_2d=mask,
         area_mm2=area_mm2,
@@ -208,10 +236,11 @@ def cross_section_at_point(
         tangent=tang,
         u=u,
         v=v,
-        pixel_spacing_mm=tilt_corrected_spacing_mm(voxel_spacing, tang),
+        pixel_spacing_mm=(pixel_mm, pixel_mm),
         plane_res=res_meas,
         radius_vox=float(radius_vox),
         intensity_2d=as_backend_array(intensity_2d),
+        normal_mm=normal_mm,
     )
 
 
@@ -383,20 +412,10 @@ def _mask_from_volume_seg_slice(
     return as_backend_array(keep_component_closest_to_center(labeled)).astype(bool)
 
 
-def _cross_section_area_mm2(
-    mask: np.ndarray,
-    *,
-    voxel_spacing: tuple[float, float, float],
-    tangent: np.ndarray,
-    plane_res: int,
-    radius_vox: float,
-) -> float:
-    """Physical cross-section area (mm²) of an oblique-plane mask, correcting per-pixel spacing for the cut angle."""
-    px, py = tilt_corrected_spacing_mm(voxel_spacing, tangent)
-    native_span = 2.0 * float(radius_vox) + 1.0
-    scale = native_span / float(max(1, int(plane_res)))
-    d_area = (px / 10.0) * (py / 10.0) * (scale**2)
-    return float(np.count_nonzero(mask)) * d_area * 100.0
+def _cross_section_area_mm2(mask: np.ndarray, *, pixel_mm: float) -> float:
+    """Cross-section area (mm²) of a mask on a millimetre plane (:func:`physical_plane_frame`)
+    with square pixels of side *pixel_mm*."""
+    return float(np.count_nonzero(mask)) * float(pixel_mm) ** 2
 
 
 def cross_section_at_loc(
@@ -418,14 +437,19 @@ def cross_section_at_loc(
     volume_label_id: int = 0,
     label_constrain: bool = False,
 ) -> CrossSectionResult:
-    """Oblique cross-section at a LOC; resegment in-plane or sample stage-4 mask."""
-    u, v = plane_basis_from_tangent(tangent)
+    """Oblique cross-section at a LOC; resegment in-plane or sample stage-4 mask.
+
+    The plane is built in millimetres (:func:`physical_plane_frame`): perpendicular to the vessel
+    and sampled on square pixels whatever the voxel anisotropy, ±*radius_vox* finest-spacing
+    units wide."""
+    normal_mm, u, v, step_mm = physical_plane_frame(tangent, voxel_spacing)
     res = resolve_plane_res(
         radius_vox,
         cross_section_res=cross_section_res,
         interp_vals=interp_vals,
         supersampling=cs_supersampling,
     )
+    pixel_mm = plane_pixel_mm(radius_vox, res, step_mm)
     order = int(plane_interp_order)
     center = as_backend_array(center_xyz).astype(np.float64).reshape(3)
     tang = as_backend_array(tangent).astype(np.float64).reshape(3)
@@ -469,13 +493,7 @@ def cross_section_at_loc(
         mask = _mask_from_volume_seg_slice(seg_sl, volume_label_id)
         circ = _circularity_proxy(mask)
 
-    area_mm2 = _cross_section_area_mm2(
-        mask,
-        voxel_spacing=voxel_spacing,
-        tangent=tang,
-        plane_res=res,
-        radius_vox=radius_vox,
-    )
+    area_mm2 = _cross_section_area_mm2(mask, pixel_mm=pixel_mm)
     return CrossSectionResult(
         mask_2d=mask,
         area_mm2=area_mm2,
@@ -484,10 +502,11 @@ def cross_section_at_loc(
         tangent=tang,
         u=u,
         v=v,
-        pixel_spacing_mm=tilt_corrected_spacing_mm(voxel_spacing, tang),
+        pixel_spacing_mm=(pixel_mm, pixel_mm),
         plane_res=res,
         radius_vox=float(radius_vox),
         intensity_2d=as_backend_array(cd_sl),
+        normal_mm=normal_mm,
     )
 
 
@@ -597,14 +616,17 @@ def masked_plane_velocity_series(
     *,
     plane_interp_order: int = 1,
 ) -> np.ndarray:
-    """Through-plane velocity time series: masked mean on the oblique plane per frame."""
+    """Through-plane velocity time series: masked mean on the oblique plane per frame, along the
+    plane's normal (``result.normal_mm``; its sign is the tangent's, so the caller orients it)."""
     vx = as_backend_array(vx)
     vy = as_backend_array(vy)
     vz = as_backend_array(vz)
     if vx.ndim != 4:
         raise ValueError("Expected 4D velocity components (x,y,z,t).")
     nt = int(vx.shape[3])
-    t_hat = (as_backend_array(result.tangent)).astype(np.float64)
+    # The velocity components are mm/s along the image axes: project on the normal in mm.
+    normal = result.normal_mm if result.normal_mm is not None else result.tangent
+    t_hat = (as_backend_array(normal)).astype(np.float64)
     t_hat = t_hat / (float(np.linalg.norm(t_hat)) + 1e-12)
     mask = (as_backend_array(result.mask_2d)).astype(bool, copy=False)
     if not np.any(mask):
@@ -663,6 +685,8 @@ __all__ = [
     "cross_section_at_point",
     "flow_series_ml_s",
     "masked_plane_velocity_series",
+    "physical_plane_frame",
+    "plane_pixel_mm",
     "resolve_plane_res",
     "segment_along_polyline",
     "segment_at_point",

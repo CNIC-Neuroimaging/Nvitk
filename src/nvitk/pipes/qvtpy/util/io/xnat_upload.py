@@ -6,7 +6,7 @@ import tempfile
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 from nvitk.cluster.remote_transfer import remote_path_exists, cluster_session
 from nvitk.core.logger import Logger
@@ -190,8 +190,10 @@ def upload_subject_to_xnat(
     overwrite: bool = False,
     skip_existing: bool = True,
     dry_run: bool = False,
+    replace: bool = False,
 ) -> UploadResult:
-    """Upload eicab/qvtpy resources for one subject."""
+    """Upload eicab/qvtpy resources for one subject (*replace*: also delete the files of earlier
+    runs the local results no longer have)."""
     result = UploadResult(subject=subject)
     try:
         project = xnat_session.projects[project_id]
@@ -209,6 +211,7 @@ def upload_subject_to_xnat(
                 overwrite=overwrite,
                 skip_existing=skip_existing,
                 dry_run=dry_run,
+                replace=replace,
             )
 
         if upload_qvtpy:
@@ -229,6 +232,7 @@ def upload_subject_to_xnat(
                 overwrite=overwrite,
                 skip_existing=skip_existing,
                 dry_run=dry_run,
+                replace=replace,
             )
     except Exception as exc:
         result.error = str(exc)
@@ -246,6 +250,7 @@ def _upload_resource(
     overwrite: bool,
     skip_existing: bool,
     dry_run: bool,
+    replace: bool = False,
 ) -> ResourceUploadOutcome:
     """Upload *local_dir* as an XNAT resource named *resource_label* on *experiment*, skipping
     when *complete* is False or (if *skip_existing*) files are already present."""
@@ -293,6 +298,7 @@ def _upload_resource(
             local_dir,
             overwrite=overwrite,
             dry_run=dry_run,
+            replace=replace,
         )
         status = UploadStatus.DRY_RUN if dry_run else UploadStatus.UPLOADED
         return ResourceUploadOutcome(
@@ -417,6 +423,7 @@ def _upload_subject_from_staging(
     overwrite: bool,
     skip_existing: bool,
     dry_run: bool,
+    replace: bool = False,
 ) -> UploadResult:
     """Upload *subject*'s resources from a local staging tree (e.g. after a cluster fetch from
     the cluster), delegating to :func:`upload_subject_to_xnat`."""
@@ -431,6 +438,7 @@ def _upload_subject_from_staging(
         overwrite=overwrite,
         skip_existing=skip_existing,
         dry_run=dry_run,
+        replace=replace,
     )
 
 
@@ -477,8 +485,11 @@ def run_xnat_upload(
     ssh_user: str | None = None,
     ssh_password: str | None = None,
     remote_results_root: Path | None = None,
+    replace: bool = False,
+    progress: Callable[[str], None] | None = None,
 ) -> BatchUploadSummary:
-    """Upload qvtpy/eicab results for *subjects* to XNAT."""
+    """Upload qvtpy/eicab results for *subjects* to XNAT (*replace*: each resource ends up with
+    exactly the local files; *progress* gets one line per subject)."""
     stages = ensure_full_pipeline_require_stages(
         list(required_stages or DEFAULT_XNAT_UPLOAD_STAGES)
     )
@@ -505,7 +516,8 @@ def run_xnat_upload(
     log.info(f"  require        : {', '.join(stages)}")
     log.info(f"  upload         : eicab={upload_eicab} qvtpy={upload_qvtpy}")
     log.info(
-        f"  mode           : dry_run={dry_run} skip_existing={skip_existing} overwrite={overwrite}"
+        f"  mode           : dry_run={dry_run} skip_existing={skip_existing} overwrite={overwrite} "
+        f"replace={replace}"
     )
 
     if cluster_mode and dry_run:
@@ -525,7 +537,9 @@ def run_xnat_upload(
         return summary
 
     with connect_xnat(xnat_config) as xnat_session:
-        for subject in subjects:
+        for i, subject in enumerate(subjects, 1):
+            if progress is not None:
+                progress(f"Uploading {i:,}/{len(subjects):,} ({subject})…")
             if cluster_mode:
                 with tempfile.TemporaryDirectory(
                     prefix=f"nvitk-xnat-{subject}-"
@@ -554,6 +568,7 @@ def run_xnat_upload(
                         overwrite=overwrite,
                         skip_existing=skip_existing,
                         dry_run=dry_run,
+                        replace=replace,
                     )
             else:
                 result = upload_subject_to_xnat(
@@ -567,6 +582,7 @@ def run_xnat_upload(
                     overwrite=overwrite,
                     skip_existing=skip_existing,
                     dry_run=dry_run,
+                    replace=replace,
                 )
 
             summary.results.append(result)
