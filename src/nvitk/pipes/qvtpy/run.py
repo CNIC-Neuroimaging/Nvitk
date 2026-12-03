@@ -192,8 +192,11 @@ def _build_stage0_convert_command(
     phase_bg_poly_order: int,
     phase_bg_static_percentile: float,
     backend: str = "gpu",
+    derived_only: bool = False,
 ) -> str:
-    """Host shell command for stage0_c (Singularity + python module)."""
+    """Host shell command for stage0_c (Singularity + python module). With *derived_only* only
+    the phase derivatives are recomputed from the existing NIfTIs, and the DICOM root (which may
+    not exist on the cluster) is not bound: the NIfTI root stands in for it."""
     binds = SingularityBinds()
     cmd_parts: list[str] = [
         *python_module_argv("nvitk.pipes.qvtpy.stage0_convert"),
@@ -216,13 +219,15 @@ def _build_stage0_convert_command(
         cmd_parts.append("--phase-background-correction")
     if skip_existing:
         cmd_parts.append("--skip-existing")
+    if derived_only:
+        cmd_parts.append("--derived-only")
     python_cmd = " ".join(cmd_parts)
 
     paths = ClusterPaths(
         src=src_dir,
         container=container,
         models=None,
-        data_root=dicom_root,
+        data_root=nifti_root if derived_only else dicom_root,
         output_root=nifti_root,
         log_dir=cfg.SGE_LOG_DIR,
         err_dir=cfg.SGE_ERR_DIR,
@@ -374,6 +379,7 @@ def _emit_qvtpy_sge_subjects_for_chunk(
     stage7_taubin: bool | None = None,
     lesion_detection_method: str | None = None,
     stage7_verbose: bool = False,
+    stage0_derived_only: bool = False,
 ) -> int:
     """Append one SGE array ``qsub`` per subject; return array jobs emitted."""
     from . import (
@@ -439,6 +445,7 @@ def _emit_qvtpy_sge_subjects_for_chunk(
                             phase_bg_poly_order=phase_bg_poly_order,
                             phase_bg_static_percentile=phase_bg_static_percentile,
                             backend=backend,
+                            derived_only=stage0_derived_only,
                         ),
                     )
                 )
@@ -1004,6 +1011,16 @@ def _submit_qvtpy_sge_subjects_remote(
     show_default=True,
     help="Sequences for stage0_d.",
 )
+@click.option(
+    "--stage0-derived-only",
+    is_flag=True,
+    default=False,
+    help=(
+        "stage0_c: skip the DICOM conversion and only recompute the phase derivatives (CD, "
+        "angiography, velocity magnitude) from the existing NIfTIs, overwriting them. For re-runs "
+        "after a processing change when the DICOMs are no longer kept (none are needed)."
+    ),
+)
 @click.option("--xnat-config", "xnat_config_path", type=click.Path(path_type=Path), default=None)
 @click.option(
     "--database",
@@ -1298,6 +1315,7 @@ def main(
     phase_background_correction: bool,
     phase_bg_poly_order: int,
     phase_bg_static_percentile: float,
+    stage0_derived_only: bool,
     sequences: str,
     xnat_config_path: Path | None,
     database_root: Path | None,
@@ -1504,7 +1522,7 @@ def main(
     else:
         if run_dl:
             raise click.ClickException("stage0_d requires --subjects or --subjects-file.")
-        fallback_root = dicom_root_eff if run_conv else nifti_root_eff
+        fallback_root = dicom_root_eff if run_conv and not stage0_derived_only else nifti_root_eff
         subject_list = _iter_subjects(fallback_root)
         if not subject_list:
             raise click.ClickException(
@@ -1658,7 +1676,9 @@ def main(
                         phase_bg_poly_order=phase_bg_poly_order,
                         phase_bg_static_percentile=phase_bg_static_percentile,
                     )
-                    if use_xnat:
+                    if stage0_derived_only:
+                        convert_kwargs["derived_only"] = True
+                    if use_xnat and not stage0_derived_only:
                         convert_kwargs["skip_existing_downloads"] = (
                             skip_existing_downloads
                         )
@@ -2004,6 +2024,7 @@ def main(
         phase_background_correction=phase_background_correction,
         phase_bg_poly_order=phase_bg_poly_order,
         phase_bg_static_percentile=phase_bg_static_percentile,
+        stage0_derived_only=stage0_derived_only,
         eicab_resolution=eicab_resolution,
         eicab_device=eicab_device,
         eicab_thread_limit=eicab_thread_eff,

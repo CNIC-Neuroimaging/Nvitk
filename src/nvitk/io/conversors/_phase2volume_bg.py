@@ -368,20 +368,21 @@ def static_tissue_mask(
       below the head's *std_percentile*: flowing blood and CSF pulsate, static tissue carries
       only noise.
     """
+    import numpy as numpy_host  # the Otsu threshold runs on the host (``np`` may be CuPy)
     from skimage.filters import threshold_otsu
 
     mag = as_backend_array(magnitude).astype(np.float64)
     if mag.ndim == 4:
         mag = np.mean(mag, axis=-1)
     host = to_numpy(mag)
-    finite = host[np.isfinite(host)]
+    finite = host[numpy_host.isfinite(host)]
     if finite.size < 2 or float(finite.max()) <= float(finite.min()):
         return np.zeros(mag.shape, dtype=bool)
     mask = mag > float(threshold_otsu(finite))
     if exclude is not None:
         ex = as_backend_array(exclude) != 0
         if int(exclude_dilation_vox) > 0:
-            ex = ndi.binary_dilation(ex, iterations=int(exclude_dilation_vox))
+            ex = ndi.binary_dilation(ex, iterations=int(exclude_dilation_vox), brute_force=True)  # CuPy needs it
         mask &= ~ex
     if vx is not None and as_backend_array(vx).ndim == 4:
         spread = np.sqrt(sum(np.var(as_backend_array(c), axis=-1) for c in (vx, vy, vz)))

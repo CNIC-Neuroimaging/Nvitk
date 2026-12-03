@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from nvitk.core.array import to_numpy
+from nvitk.core.backend import is_cupy_array
 from nvitk.pipes.qvtpy.util.hemodynamics.vessel_hemodynamics import (
     RegionGeometryViz,
     StationGeometryViz,
@@ -73,8 +74,9 @@ def _decode_scalar(obj: Any) -> Any:
 
 
 def _to_jsonable(obj: Any) -> Any:
-    """Recursively convert *obj* (ndarrays, dicts, lists, scalars) into a JSON-serializable tree."""
-    if isinstance(obj, np.ndarray):
+    """Recursively convert *obj* (ndarrays, dicts, lists, scalars) into a JSON-serializable tree.
+    CuPy arrays (stage 6 on the GPU backend) are brought to the host like NumPy ones."""
+    if isinstance(obj, np.ndarray) or is_cupy_array(obj):
         arr = to_numpy(obj)
         flat = arr.reshape(-1)
         if np.issubdtype(arr.dtype, np.floating):

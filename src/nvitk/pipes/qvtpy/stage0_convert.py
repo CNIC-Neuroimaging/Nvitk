@@ -264,26 +264,47 @@ def run_subject(
     phase_bg_poly_order: int = 2,
     phase_bg_static_percentile: float = 25.0,
     cd_4d_background_correction: bool | None = None,
+    derived_only: bool = False,
 ) -> Path:
-    """Convert + reorganize for one subject. Returns the subject NIfTI folder."""
-    subj_dicom = dicom_root / subject
-    if not subj_dicom.exists():
-        raise FileNotFoundError(f"DICOM subject dir not found: {subj_dicom}")
+    """Convert + reorganize for one subject. Returns the subject NIfTI folder.
 
+    With *derived_only* the DICOM conversion is skipped and only the phase derivatives
+    (``Angiography_*``, ``ComplexDifference_*``, ``VelocityMagnitude_*``) are recomputed from the
+    subject's existing NIfTI phases, overwriting the old ones: for re-running the derivatives after
+    a processing change where the DICOMs are no longer kept. VENC and heart rate come from the
+    NIfTI JSON sidecars (the DICOM folder is still searched for VENC when it exists).
+    """
+    subj_dicom = dicom_root / subject
     subj_nifti = nifti_root / subject
-    log.info(f"qvtpy stage0 | subject={subject}")
+    log.info(f"qvtpy stage0 | subject={subject}{' (derived only)' if derived_only else ''}")
     log.info(f"  dicom: {subj_dicom}")
     log.info(f"  nifti: {subj_nifti}")
 
-    convert_subject(subj_dicom, subj_nifti, skip_existing=skip_existing)
-    reorganize_subject(subj_nifti)
+    if derived_only:
+        missing = missing_phase_inputs(subj_nifti)
+        if missing:
+            raise FileNotFoundError(
+                f"[{subject}] --derived-only needs the converted 4D flow NIfTIs; missing: "
+                f"{', '.join(missing)} under {subj_nifti / '4DFlow'}"
+            )
+        compute_phase_derived = True
+    else:
+        if not subj_dicom.exists():
+            raise FileNotFoundError(f"DICOM subject dir not found: {subj_dicom}")
+        convert_subject(subj_dicom, subj_nifti, skip_existing=skip_existing)
+        reorganize_subject(subj_nifti)
 
     if compute_phase_derived:
         try:
             phase2volume(
                 subj_nifti,
                 multifile=False,
-                dicom_search_dir=subj_dicom,
+                # A real DICOM folder only (in derived-only SGE jobs the NIfTI root stands in for it).
+                dicom_search_dir=(
+                    subj_dicom
+                    if subj_dicom.is_dir() and subj_dicom.resolve() != subj_nifti.resolve()
+                    else None
+                ),
                 background_phase_correction=phase_background_correction,
                 bg_poly_order=phase_bg_poly_order,
                 bg_static_percentile=phase_bg_static_percentile,
@@ -291,8 +312,23 @@ def run_subject(
             )
         except Exception as exc:
             log.exception(f"[{subject}] phase2volume failed: {exc}")
+            if derived_only:
+                raise  # nothing else ran: the job must fail, not report success
 
     return subj_nifti
+
+
+def missing_phase_inputs(subj_nifti: Path) -> list[str]:
+    """The 4D flow magnitude / phase NIfTIs missing under ``<subj_nifti>/4DFlow/{AP,RL,FH}``."""
+    flow_root = Path(subj_nifti) / "4DFlow"
+    missing: list[str] = []
+    for d in REQUIRED_FLOW_DIRS:
+        dd = flow_root / d
+        if _glob_first(dd, "*_m.nii.gz", "*_m.nii") is None:
+            missing.append(f"{d}_m")
+        if _glob_first(dd, "*_ph.nii.gz", "*_ph.nii") is None:
+            missing.append(f"{d}_ph")
+    return missing
 
 
 def _glob_first(directory: Path, *patterns: str) -> Path | None:
@@ -454,6 +490,13 @@ def print_nifti_qc_report(
     help="Disable per-frame polynomial background on ComplexDifference_4D (on by default when phase BPC is on).",
 )
 @click.option(
+    "--derived-only",
+    is_flag=True,
+    default=False,
+    help="Skip the DICOM conversion: recompute the phase derivatives from the existing NIfTIs "
+         "(no DICOMs needed).",
+)
+@click.option(
     "--report",
     is_flag=True,
     default=False,
@@ -475,6 +518,7 @@ def main(
     phase_bg_poly_order: int,
     phase_bg_static_percentile: float,
     no_cd_4d_background_correction: bool,
+    derived_only: bool,
     report: bool,
     report_derived: bool,
 ) -> None:
@@ -493,10 +537,12 @@ def main(
             phase_bg_poly_order=phase_bg_poly_order,
             phase_bg_static_percentile=phase_bg_static_percentile,
             cd_4d_background_correction=cd_4d_bpc,
+            derived_only=derived_only,
         )
         report_subjects = [subject]
     else:
-        subjects = _iter_subjects(dicom_root)
+        # Derived-only runs need no DICOMs: take the subjects from the NIfTI tree.
+        subjects = _iter_subjects_nifti(nifti_root) if derived_only else _iter_subjects(dicom_root)
         if not subjects:
             if report:
                 report_subjects = _iter_subjects_nifti(nifti_root)
@@ -522,6 +568,7 @@ def main(
                     phase_bg_poly_order=phase_bg_poly_order,
                     phase_bg_static_percentile=phase_bg_static_percentile,
                     cd_4d_background_correction=cd_4d_bpc,
+                    derived_only=derived_only,
                 )
             report_subjects = subjects
 
@@ -534,6 +581,7 @@ __all__ = [
     "REQUIRED_DERIVED_FILES",
     "DERIVED_FILES",
     "run_subject",
+    "missing_phase_inputs",
     "print_nifti_qc_report",
     "main",
 ]
