@@ -145,12 +145,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # Must happen before the QApplication exists: Qt will not load the web engine afterwards
     # without a shared GL context, and the interactive plots are hosted in one.
-    from .plotly_view import prepare_webengine
+    from .plotly_view import prepare_webengine, webengine_install_hint
 
     if not prepare_webengine():
         log.warning(
-            "Qt's web engine is unavailable — interactive plots will not render. "
-            "Install it with: pip install PyQt6-WebEngine"
+            "Qt's web engine is unavailable — interactive plots open in the web browser. %s",
+            webengine_install_hint(),
         )
     app = QApplication.instance() or QApplication(sys.argv[:1])
     # The theme the GUI last settled on, in force before the window is built, so a
