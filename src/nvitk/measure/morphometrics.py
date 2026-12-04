@@ -132,7 +132,7 @@ def _resolve_mapping(
             return {}, None, TopologyMeta()
         return load_topology(path) or {}, str(path), load_topology_meta(path)
 
-    # Default: eICAB topology (TOF label IDs). Not the 4D-flow qvtpy_topology.json.
+    # Default: eICAB topology (TOF label IDs). Not the 4D-flow neurovasq_topology.json.
     path = default_eicab_topology_path()
     return load_topology(path) or {}, str(path), load_topology_meta(path)
 

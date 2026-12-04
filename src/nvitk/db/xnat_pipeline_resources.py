@@ -1,4 +1,4 @@
-"""Sync qvtpy / eICAB XNAT experiment resources into the dataset ``assets`` table."""
+"""Sync neurovasq / eICAB XNAT experiment resources into the dataset ``assets`` table."""
 
 from __future__ import annotations
 
@@ -21,11 +21,11 @@ from nvitk.core.logger import Logger
 
 from .pipeline_assets import (
     XNAT_RESOURCE_EICAB,
-    XNAT_RESOURCE_QVTPY,
+    XNAT_RESOURCE_NEUROVASQ,
     _bundle_asset_row,
     bundle_resources,
     describe_local_eicab_resource,
-    describe_local_qvtpy_resource,
+    describe_local_neurovasq_resource,
     gui_resources,
     resource_label_to_asset_slot,
 )
@@ -41,7 +41,7 @@ from .xnat_upload import (
 
 log = Logger()
 
-_DEFAULT_QVTPY_QC_STAGES: tuple[str, ...] = (
+_DEFAULT_NEUROVASQ_QC_STAGES: tuple[str, ...] = (
     "stage2",
     "stage3",
     "stage4",
@@ -273,13 +273,13 @@ def download_experiment_resource(
     return unwrap_xnat_resource_download(dest, label)
 
 def _describe_downloaded_resource(resource_dir: Path, resource_label: str) -> dict[str, Any]:
-    """Summarize a downloaded XNAT experiment resource: dispatch to the ``eicab``/``qvtpy``-specific
+    """Summarize a downloaded XNAT experiment resource: dispatch to the ``eicab``/``neurovasq``-specific
     describer, or fall back to a generic file-count summary for other resource labels."""
     label = str(resource_label).strip().lower()
     if label == XNAT_RESOURCE_EICAB:
         return describe_local_eicab_resource(resource_dir)
-    if label == XNAT_RESOURCE_QVTPY:
-        return describe_local_qvtpy_resource(resource_dir, required_stages=_DEFAULT_QVTPY_QC_STAGES)
+    if label == XNAT_RESOURCE_NEUROVASQ:
+        return describe_local_neurovasq_resource(resource_dir, required_stages=_DEFAULT_NEUROVASQ_QC_STAGES)
     files = iter_upload_files(resource_dir)
     return {
         "resource_label": label,
@@ -304,7 +304,7 @@ def sync_xnat_pipeline_resources(
     build_sqlite_index: bool = False,
     source_batch_id: str | None = None,
 ) -> pd.DataFrame:
-    """Index qvtpy/eICAB experiment resources on XNAT into ``assets``."""
+    """Index neurovasq/eICAB experiment resources on XNAT into ``assets``."""
     project_id = str(config.project)
     subject_labels = resolve_subject_labels(
         catalog_path=catalog_path,
@@ -419,8 +419,8 @@ def sync_xnat_pipeline_resources(
     df = pd.DataFrame(rows)
     if df.empty:
         log.info(
-            "No qvtpy/eICAB pipeline resources indexed from XNAT "
-            "(checked=%d, missing_experiment=%d, no_eicab/qvtpy=%d).",
+            "No neurovasq/eICAB pipeline resources indexed from XNAT "
+            "(checked=%d, missing_experiment=%d, no_eicab/neurovasq=%d).",
             n_checked,
             n_missing_experiment,
             n_no_resource,
@@ -435,7 +435,7 @@ def sync_xnat_pipeline_resources(
     )
     log.info(
         "Indexed %d XNAT pipeline resource row(s) for project %s "
-        "(checked=%d, missing_experiment=%d, no_eicab/qvtpy=%d)",
+        "(checked=%d, missing_experiment=%d, no_eicab/neurovasq=%d)",
         len(df),
         project_id,
         n_checked,
@@ -452,7 +452,7 @@ def list_pipeline_assets_for_subject(
 ) -> pd.DataFrame:
     """Return indexed pipeline bundle rows for *subject_uid*.
 
-    Includes ``eicab`` / ``qvtpy`` / ``4dflows`` experiment resources. Derived
+    Includes ``eicab`` / ``neurovasq`` / ``4dflows`` experiment resources. Derived
     ``4dflows`` file rows (``source=xnat_4dflows``) are collapsed to a single
     downloadable ``pipeline_4dflows`` bundle entry when no bundle row exists.
     """
@@ -514,7 +514,7 @@ def list_pipeline_assets_for_subject(
                 if p.is_file():
                     # Walk up to a plausible resource folder name.
                     for parent in p.parents:
-                        if parent.name.lower() in {"4dflows", "qvtpy", "eicab"}:
+                        if parent.name.lower() in {"4dflows", "neurovasq", "eicab"}:
                             local_dir = str(parent)
                             break
                     if local_dir:
@@ -618,7 +618,7 @@ _click_option = click.option if click is not None else _cli_decorator
 @_click_option(
     "--resources",
     type=str,
-    default="eicab,qvtpy,4dflows",
+    default="eicab,neurovasq,4dflows",
     show_default=True,
     help="Comma-separated experiment resource labels to index.",
 )
@@ -633,7 +633,7 @@ _click_option = click.option if click is not None else _cli_decorator
     "--with-local",
     type=click.Path(path_type=Path) if click is not None else None,
     default=None,
-    help="Also index local results tree at {root}/{subject}/eicab and .../qvtpy.",
+    help="Also index local results tree at {root}/{subject}/eicab and .../neurovasq.",
 )
 @_click_option("--overwrite-downloads", is_flag=True, help="Replace existing download directories.")
 @_click_option("--build-sqlite-index", is_flag=True, help="Rebuild SQLite query cache after sync.")
@@ -656,7 +656,7 @@ def main(
     with_local: Path | None,
     build_sqlite_index: bool,
 ) -> None:
-    """Index qvtpy/eICAB XNAT experiment resources into the dataset ``assets`` table."""
+    """Index neurovasq/eICAB XNAT experiment resources into the dataset ``assets`` table."""
     if click is None:
         raise BackendUnavailableError(
             'click is not installed. Please install it with "pip install click".'

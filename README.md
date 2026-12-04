@@ -83,7 +83,7 @@ confirm they're on `PATH`/the relevant env var. nvitk's CLIs will notify for any
  
 | Dependency | Version | Used by | Install |
 |---|---|---|---|
-| **FSL** | 6.0.7.19 | `nvitk-flirt`, registration CLIs, `QVTPy` pipeline | [fsl.fmrib.ox.ac.uk/fsldownloads](https://fsl.fmrib.ox.ac.uk/fsldownloads/) — official `fslinstaller.py`; non-commercial license required |
+| **FSL** | 6.0.7.19 | `nvitk-flirt`, registration CLIs, `NeuroVasQ` pipeline | [fsl.fmrib.ox.ac.uk/fsldownloads](https://fsl.fmrib.ox.ac.uk/fsldownloads/) — official `fslinstaller.py`; non-commercial license required |
 | **FreeSurfer** | 7.x | Desikan atlas lookups (`$FREESURFER_HOME`) | [surfer.nmr.mgh.harvard.edu](https://surfer.nmr.mgh.harvard.edu/fswiki/DownloadAndInstall) — free registration required |
 <!-- | **MATLAB (full)** | R2025b (`matlabengine==25.2.2`, `pip install "nvitk[matlab]"`) | Python↔MATLAB engine bridge | requires a full MATLAB R2025b install; MathWorks EULA | -->
  
@@ -153,13 +153,13 @@ defaults in `.nvitk/sge.json`.
 | `nvitk-pesa-health-qc-portal` | QC review portal |
 | `nvitk-pesa-health-sync-measurements` | Sync measurements |
  
-### Pipelines — PESA-Brain (qvtpy)
+### Pipelines — PESA-Brain (neurovasq)
  
 | Command | Purpose |
 |---|---|
-| `nvitk-qvtpy` | 4D-flow hemodynamics pipeline |
-| `nvitk-qvtpy-xnat-upload` | XNAT upload |
-| `nvitk-qvtpy-autoqc` | Automated QC |
+| `nvitk-neurovasq` | 4D-flow hemodynamics pipeline |
+| `nvitk-neurovasq-xnat-upload` | XNAT upload |
+| `nvitk-neurovasq-autoqc` | Automated QC |
  
 <!-- ### Database / Sync
  

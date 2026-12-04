@@ -5,7 +5,7 @@
 
 | Module / command | Engine | Purpose |
 |---|---|---|
-| `nvitk.registration.fsl.flirt` / `nvitk-flirt` | FSL FLIRT | Rigid/affine registration — also the engine behind the {doc}`QVTPy pipeline's <../pipelines/qvtpy>` stage-2 eICAB-to-4D-flow alignment. |
+| `nvitk.registration.fsl.flirt` / `nvitk-flirt` | FSL FLIRT | Rigid/affine registration — also the engine behind the {doc}`NeuroVasQ pipeline's <../pipelines/neurovasq>` stage-2 eICAB-to-4D-flow alignment. |
 | `nvitk.registration.ants` / `nvitk-ants` | ANTsPy | Deformable/SyN registration. |
 | `nvitk.registration.fireants` / `nvitk-fireants` | FireANTs | GPU-accelerated diffeomorphic registration. |
 

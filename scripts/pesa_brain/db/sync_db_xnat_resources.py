@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Index qvtpy / eICAB pipeline outputs from XNAT and optional local results trees.
+"""Index neurovasq / eICAB pipeline outputs from XNAT and optional local results trees.
 
 Updates the dataset ``assets`` table with experiment resources ``eicab`` and
-``qvtpy`` (same labels used by ``nvitk-qvtpy-xnat-upload``). Optionally
+``neurovasq`` (same labels used by ``nvitk-neurovasq-xnat-upload``). Optionally
 downloads bundles to a local cache while syncing.
 
 Examples::
@@ -18,13 +18,13 @@ Examples::
         --dataset-root dataset/nvitk-dataset \\
         --config .nvitk/xnat.json \\
         --subjects PESA5745609,PESA123 \\
-        --download-root /data/RESULTS/QVTPy \\
+        --download-root /data/RESULTS/NeuroVasQ \\
         --download
 
     # Merge XNAT availability with an on-disk results tree
     python scripts/pesa_brain/db/sync_db_xnat_resources.py \\
         --dataset-root dataset/nvitk-dataset \\
-        --with-local /data/RESULTS/QVTPy \\
+        --with-local /data/RESULTS/NeuroVasQ \\
         --build-sqlite-index
 """
 

@@ -3,7 +3,7 @@ Ready-made quality-control filters for the analysis dataframe.
 
 Description
 -----------
-The automatic QC metrics published by the qvtpy stage 9 are ordinary columns, so filtering on them
+The automatic QC metrics published by the neurovasq stage 9 are ordinary columns, so filtering on them
 needs no machinery beyond the ordinary :class:`~nvitk.stats.frame_ops.FilterRule`. What it needs is
 *knowing the right threshold*, which is exactly what a user should not have to look up mid-analysis:
 the plausibility score fails below 0.5, the flag columns fail **above** 0.5 because 1 means "review",
@@ -278,7 +278,7 @@ def available_presets(
     The second element is ``"ready"`` when the metric column is in the frame and ``"unavailable"``
     otherwise. The metrics are **read from the dataset**, never derived here: scoring on the fly
     would give one session's filter a different answer from the published one, and from every other
-    session; the QC has to mean the same thing everywhere it is read. Run the qvtpy stage 9 to
+    session; the QC has to mean the same thing everywhere it is read. Run the neurovasq stage 9 to
     publish them.
 
     Returned rather than filtered so the menu can grey an entry out with a reason; silently omitting
@@ -320,7 +320,7 @@ def preset_rules(
         raise ValueError(
             f"{preset.label!r} needs {', '.join(missing)}, which this frame does not carry. "
             + (
-                "Run the qvtpy stage 9 (autoqc) and reload."
+                "Run the neurovasq stage 9 (autoqc) and reload."
                 if any(c.startswith("qc_") for c in missing)
                 else "Load that measurement first."
             )

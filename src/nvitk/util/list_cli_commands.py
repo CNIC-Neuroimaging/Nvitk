@@ -42,7 +42,7 @@ def categorize_command(cmd: str, module: str) -> str:
         return "Registration"
     if cmd.startswith("nvitk-pesa-health"):
         return "PESA-Health Analysis"
-    if cmd.startswith("nvitk-qvtpy"):
+    if cmd.startswith("nvitk-neurovasq"):
         return "PESA-Brain Analysis"
     if cmd.startswith("nvitk-topbrain"):
         return "Vessel Segmentation Challenges"

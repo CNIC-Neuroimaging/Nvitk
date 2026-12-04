@@ -6,7 +6,7 @@ from typing import Any
 
 from qtpy.QtWidgets import QComboBox, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from .constants import PIPELINE_KIND_ITEMS, PIPELINE_KIND_QVTPY
+from .constants import PIPELINE_KIND_ITEMS, PIPELINE_KIND_NEUROVASQ
 from .sessions import StatmodelsShell
 
 
@@ -72,7 +72,7 @@ class StatmodelsPanel(QWidget):
     def _open_window(self) -> None:
         """Open (creating once, then reusing) the floating :class:`StatmodelsShell`, pointing the
         current session at the chosen pipeline kind."""
-        kind = str(self._pipeline_kind.currentData() or PIPELINE_KIND_QVTPY)
+        kind = str(self._pipeline_kind.currentData() or PIPELINE_KIND_NEUROVASQ)
         if self._shell is None:
             self._shell = StatmodelsShell(initial_pipeline_kind=kind)
         else:
@@ -87,7 +87,7 @@ class StatmodelsPanel(QWidget):
         """
         from .relayout import adopt_frame
 
-        kind = str(self._pipeline_kind.currentData() or PIPELINE_KIND_QVTPY)
+        kind = str(self._pipeline_kind.currentData() or PIPELINE_KIND_NEUROVASQ)
         if self._shell is None:
             self._shell = StatmodelsShell(initial_pipeline_kind=kind)
         session = self._shell.new_session(title=title or "From Analysis", pipeline_kind=kind)

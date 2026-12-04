@@ -3,10 +3,10 @@
 Topology files live under ``nvitk/measure/morpho/topology/*.json`` and use the
 schema expected by :func:`nvitk.measure.morpho.io_utils.load_mapping`.
 
-- ``eicab_topology.json``: eICAB TOF label IDs (1-18). Used by qvtpy stage-7
+- ``eicab_topology.json``: eICAB TOF label IDs (1-18). Used by neurovasq stage-7
   morphometrics (input masks are eICAB, not ``seg_4dflow``).
-- ``qvtpy_topology.json``: 4D-flow / qvtpy pipeline label IDs (arterial 1-14,
-  venous 31-34). Reference only; not selected by the qvtpy pipeline.
+- ``neurovasq_topology.json``: 4D-flow / neurovasq pipeline label IDs (arterial 1-14,
+  venous 31-34). Reference only; not selected by the neurovasq pipeline.
 - ``mouse_root_topology.json``: mouse CoW root vessels.
 
 Beside the integer-keyed vessel entries a topology may carry an optional
@@ -29,7 +29,7 @@ from nvitk.measure.morpho.models import VesselInfo
 TOPOLOGY_NONE = "none"
 TOPOLOGY_META_KEY = "_meta"
 EICAB_TOPOLOGY_NAME = "eicab_topology.json"
-QVTPY_TOPOLOGY_NAME = "qvtpy_topology.json"
+NEUROVASQ_TOPOLOGY_NAME = "neurovasq_topology.json"
 MOUSE_ROOT_TOPOLOGY_NAME = "mouse_root_topology.json"
 
 
@@ -136,7 +136,7 @@ def parse_topology_meta(meta: dict | None) -> TopologyMeta:
 
 
 def default_eicab_topology_path() -> Path:
-    """Path to the eICAB topology JSON (qvtpy stage-7 morphometrics default)."""
+    """Path to the eICAB topology JSON (neurovasq stage-7 morphometrics default)."""
     return topology_dir() / EICAB_TOPOLOGY_NAME
 
 
@@ -148,23 +148,23 @@ def load_eicab_topology() -> dict[int, VesselInfo]:
     return load_mapping(str(path))
 
 
-# Back-compat aliases (historically misnamed "qvtpy" while content was eICAB).
-default_qvtpy_topology_path = default_eicab_topology_path
-load_qvtpy_topology = load_eicab_topology
+# Back-compat aliases (historically misnamed "neurovasq" while content was eICAB).
+default_neurovasq_topology_path = default_eicab_topology_path
+load_neurovasq_topology = load_eicab_topology
 
 
 __all__ = [
     "EICAB_TOPOLOGY_NAME",
     "MOUSE_ROOT_TOPOLOGY_NAME",
-    "QVTPY_TOPOLOGY_NAME",
+    "NEUROVASQ_TOPOLOGY_NAME",
     "TOPOLOGY_META_KEY",
     "TOPOLOGY_NONE",
     "TopologyMeta",
     "default_eicab_topology_path",
-    "default_qvtpy_topology_path",
+    "default_neurovasq_topology_path",
     "list_topology_jsons",
     "load_eicab_topology",
-    "load_qvtpy_topology",
+    "load_neurovasq_topology",
     "load_topology",
     "load_topology_meta",
     "parse_topology_meta",

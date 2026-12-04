@@ -68,7 +68,7 @@ from qtpy.QtWidgets import (
 from nvitk.core.logger import Logger
 from nvitk.gui.viz.left_dock import install_expand_button
 from nvitk.gui.tools.runner import notify
-from nvitk.pipes.qvtpy.common.db_publish import QVTPY_PIPELINE_ID
+from nvitk.pipes.neurovasq.common.db_publish import NEUROVASQ_PIPELINE_ID
 from nvitk.stats.mixedlm import formula_columns as _formula_columns
 from nvitk.stats.interactive import forest_plot, matrix_plot, network_plot
 from nvitk.stats.interactive_adapters import (
@@ -233,7 +233,7 @@ from .constants import (
     DEFAULT_MODEL_NAME,
     DEFAULT_RE,
     DEFAULT_VC,
-    PIPELINE_KIND_QVTPY,
+    PIPELINE_KIND_NEUROVASQ,
 )
 from .column_plot_dialog import ColumnPlotDialog
 from .subject_plot_dialog import SubjectPlotDialog
@@ -434,7 +434,7 @@ class StatmodelsWindow(QMainWindow):
         self,
         parent: QWidget | None = None,
         *,
-        initial_pipeline_kind: str = PIPELINE_KIND_QVTPY,
+        initial_pipeline_kind: str = PIPELINE_KIND_NEUROVASQ,
         embedded: bool = False,
     ) -> None:
         """
@@ -595,7 +595,7 @@ class StatmodelsWindow(QMainWindow):
 
 
         status = self.statusBar()
-        self._status = QLabel(f"Dataset: {self._repo.root}  |  qvtpy pipeline: {QVTPY_PIPELINE_ID}")
+        self._status = QLabel(f"Dataset: {self._repo.root}  |  neurovasq pipeline: {NEUROVASQ_PIPELINE_ID}")
         self._status.setWordWrap(False)
         status.addWidget(self._status, 1)
 
@@ -2993,7 +2993,7 @@ class StatmodelsWindow(QMainWindow):
 
     def _hover_columns(self, df: pd.DataFrame) -> list[str]:
         """Identifier and QC columns worth attaching to every point's hover box."""
-        from nvitk.pipes.qvtpy.stage9_autoqc import QC_LABELS
+        from nvitk.pipes.neurovasq.stage9_autoqc import QC_LABELS
 
         base = [c for c in ("subject_uid", "territory", "group_key", "visit_id") if c in df.columns]
         qc = [str(c) for c in df.columns if str(c) in QC_LABELS]
@@ -3772,7 +3772,7 @@ class StatmodelsWindow(QMainWindow):
                 # has to mean the same thing wherever it is read.
                 raise ValueError(
                     f"{preset.label!r} needs {', '.join(missing)}, which this dataset does not "
-                    f"carry. Run 'nvitk-qvtpy-autoqc' to publish the QC metrics, then reload."
+                    f"carry. Run 'nvitk-neurovasq-autoqc' to publish the QC metrics, then reload."
                 )
             if key in SUBJECT_AWARE_KEYS:
                 # The flow presets are not a column threshold: exempt vessels are kept whatever
@@ -6914,7 +6914,7 @@ class StatmodelsWindow(QMainWindow):
                 "p0": self._nl_p0.text().strip(),
             },
             "mediation": self._mediation_form.spec().to_dict(),
-            "pipeline_id": QVTPY_PIPELINE_ID,
+            "pipeline_id": NEUROVASQ_PIPELINE_ID,
             "plot_display": str(self._plot_display.currentData() or "overview"),
             "brain_atlas": str(self._brain_atlas.currentData() or ""),
             "brain_hemisphere": str(self._brain_hemi.currentData() or "both"),
@@ -8108,7 +8108,7 @@ def _migrate_config(cfg: dict[str, Any]) -> dict[str, Any]:
 
     if not out.get("measurements"):
         spec = MeasurementSpec(
-            pipeline_kind=str(cfg.get("pipeline_kind") or PIPELINE_KIND_QVTPY),
+            pipeline_kind=str(cfg.get("pipeline_kind") or PIPELINE_KIND_NEUROVASQ),
             pipeline=str(cfg.get("pipeline") or "latest"),
             feature=str(cfg.get("feature") or "flow_mean"),
             grouping=str(cfg.get("grouping") or "vessel"),

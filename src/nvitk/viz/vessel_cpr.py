@@ -98,7 +98,7 @@ class VesselCpr:
 def vessel_name(label: int, *, schema_key: str | None = None) -> str:
     """A readable name for *label* under *schema_key*'s label vocabulary.
 
-    The schema registry covers every vocabulary the GUI knows (eICAB, QVTpy,
+    The schema registry covers every vocabulary the GUI knows (eICAB, NeuroVasQ,
     TopBrain's CT/MR/TA36 sets, the TotalSegmentator tasks), so naming follows
     whatever mapping the label selector is on instead of assuming one pipeline's.
     Without a schema, or for an id that schema does not name, the answer is the
@@ -114,7 +114,7 @@ def vessel_name(label: int, *, schema_key: str | None = None) -> str:
 
         schema = get_schema(str(schema_key))
         name = str((schema.name_for(int(label)) if schema else "") or "").strip()
-        # Unmapped ids come back as sentinels like "QVTPY_UNKNOWN_7" in some
+        # Unmapped ids come back as sentinels like "NEUROVASQ_UNKNOWN_7" in some
         # vocabularies: an internal token, not a vessel name.
         if name and "unknown" not in name.lower():
             return name

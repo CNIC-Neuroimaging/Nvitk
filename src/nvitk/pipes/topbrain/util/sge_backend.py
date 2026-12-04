@@ -1,6 +1,6 @@
 """SGE worker helpers for ``--backend`` / ``NVITK_BACKEND`` in the ToPBrain pipeline.
 
-Mirrors :mod:`nvitk.pipes.qvtpy.util.io.sge_backend`, with two differences that follow from
+Mirrors :mod:`nvitk.pipes.neurovasq.util.io.sge_backend`, with two differences that follow from
 what this pipeline runs:
 
 - stages are **cohort-scoped**, not per-subject. nnU-Net and nnssl own their own per-case

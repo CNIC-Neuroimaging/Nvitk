@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Sync qvtpy eICAB results from a local results tree to a network/cluster tree.
+# Sync neurovasq eICAB results from a local results tree to a network/cluster tree.
 #
 # Input layout:  <input-root>/<subject>/eicab/*
 # Output layout: <output-root>/<subject>/eicab/*
 #
 # Example:
 #   ./scripts/move_eicab_sge \
-#     --subjects-csv pesabrain_qvtpy_eligible.csv \
-#     --input /home/imarcoss/DATA/LabVF/res_QVTPy \
-#     --output imarcoss@10.149.80.46:/data_lab_MCC/imarcoss/LabMCC/RESULTS/QVTPy
+#     --subjects-csv pesabrain_neurovasq_eligible.csv \
+#     --input /home/imarcoss/DATA/LabVF/res_NeuroVasQ \
+#     --output imarcoss@10.149.80.46:/data_lab_MCC/imarcoss/LabMCC/RESULTS/NeuroVasQ
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=_qvtpy_move_common.sh
-source "${SCRIPT_DIR}/_qvtpy_move_common.sh"
+# shellcheck source=_neurovasq_move_common.sh
+source "${SCRIPT_DIR}/_neurovasq_move_common.sh"
 
-DEFAULT_INPUT="/home/imarcoss/DATA/LabVF/res_QVTPy"
-DEFAULT_OUTPUT="imarcoss@10.149.80.46:/data_lab_MCC/imarcoss/LabMCC/RESULTS/QVTPy"
+DEFAULT_INPUT="/home/imarcoss/DATA/LabVF/res_NeuroVasQ"
+DEFAULT_OUTPUT="imarcoss@10.149.80.46:/data_lab_MCC/imarcoss/LabMCC/RESULTS/NeuroVasQ"
 
 SUBJECTS_CSV=""
 INPUT_ROOT="$DEFAULT_INPUT"
@@ -28,7 +28,7 @@ usage() {
   cat <<EOF
 Usage: $(basename "$0") --subjects-csv FILE [options]
 
-Move qvtpy eICAB outputs from a local results root to a network results root
+Move neurovasq eICAB outputs from a local results root to a network results root
 via rsync. Remote destination directories are created when missing.
 
 Required:

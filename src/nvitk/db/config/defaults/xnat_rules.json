@@ -21,7 +21,7 @@
   "asset_slots": {},
   "asset_slot_labels": {
     "pipeline_eicab": "eICAB results",
-    "pipeline_qvtpy": "QVTPy results",
+    "pipeline_neurovasq": "NeuroVasQ results",
     "pipeline_4dflows": "4DFlows results"
   },
   "pipeline_resources": {
@@ -32,10 +32,10 @@
       "bundle": true,
       "gui": true
     },
-    "qvtpy": {
-      "asset_slot": "pipeline_qvtpy",
-      "pipeline_id": "qvtpy_v1",
-      "name": "QVTPy",
+    "neurovasq": {
+      "asset_slot": "pipeline_neurovasq",
+      "pipeline_id": "neurovasq_v1",
+      "name": "NeuroVasQ",
       "bundle": true,
       "gui": true
     },
@@ -49,7 +49,7 @@
   },
   "pipeline_filter_slots": [
     "pipeline_eicab",
-    "pipeline_qvtpy",
+    "pipeline_neurovasq",
     "pipeline_4dflows"
   ]
 }

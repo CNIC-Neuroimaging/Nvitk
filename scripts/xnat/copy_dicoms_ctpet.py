@@ -452,7 +452,7 @@ def main(
     write: bool,
 ) -> None:
     """Copy CT/PET folders into <output>/<subject_uid>/{CT,PET,PET2} and register pet_ids."""
-    from nvitk.pipes.qvtpy.stage9_autoqc import _open_repo
+    from nvitk.pipes.neurovasq.stage9_autoqc import _open_repo
 
     input_root, output_root = input_root.resolve(), output_root.resolve()
     if output_root == input_root or input_root in output_root.parents:

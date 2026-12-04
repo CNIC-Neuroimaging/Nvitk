@@ -46,7 +46,7 @@ from nvitk.core.logger import Logger
 from nvitk.gui.core.design import COLOR_CONTROL_HOVER, COLOR_MUTED, COLOR_TEXT
 from nvitk.gui.core.geometry import fit_to_screen
 
-from .constants import PIPELINE_KIND_QVTPY
+from .constants import PIPELINE_KIND_NEUROVASQ
 from .theme import apply_dark_theme
 from .window import StatmodelsWindow
 
@@ -115,7 +115,7 @@ class StatmodelsShell(QMainWindow):
         self,
         parent: QWidget | None = None,
         *,
-        initial_pipeline_kind: str = PIPELINE_KIND_QVTPY,
+        initial_pipeline_kind: str = PIPELINE_KIND_NEUROVASQ,
     ) -> None:
         """Open the shell on one clean session."""
         super().__init__(parent)
@@ -129,7 +129,7 @@ class StatmodelsShell(QMainWindow):
 
         #: Pipeline kind new sessions open on. The launcher's dropdown writes here, so the choice
         #: made before opening the window still applies to the second tab and the tenth.
-        self._pipeline_kind = str(initial_pipeline_kind or PIPELINE_KIND_QVTPY)
+        self._pipeline_kind = str(initial_pipeline_kind or PIPELINE_KIND_NEUROVASQ)
         #: Monotonic, not a count: renaming or closing tabs must not produce two "Session 3".
         self._counter = 0
         #: The session that currently owns the screen, by widget rather than by index: tabs are
@@ -234,7 +234,7 @@ class StatmodelsShell(QMainWindow):
 
     def set_pipeline_kind(self, kind: str) -> None:
         """Point the current session at *kind*, and open later sessions on it too."""
-        self._pipeline_kind = str(kind or PIPELINE_KIND_QVTPY)
+        self._pipeline_kind = str(kind or PIPELINE_KIND_NEUROVASQ)
         session = self.current_session()
         if session is not None:
             session.set_pipeline_kind(self._pipeline_kind)

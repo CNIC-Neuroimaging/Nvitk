@@ -10,10 +10,10 @@ when running on a cluster.
 :hidden:
 
 pesa-health
-qvtpy
-qvtpy-hemodynamics
-qvtpy-morphometrics
-qvtpy-autoqc
+neurovasq
+neurovasq-hemodynamics
+neurovasq-morphometrics
+neurovasq-autoqc
 topbrain
 cvit
 ```
@@ -28,8 +28,8 @@ Whole-body CT/PET and Dixon fat quantification — TotalSegmentator-based segmen
 and volume measurement, batch QC.
 :::
 
-:::{grid-item-card} {octicon}`pulse` QVTPy
-:link: qvtpy
+:::{grid-item-card} {octicon}`pulse` NeuroVasQ
+:link: neurovasq
 :link-type: doc
 4D-flow MRI hemodynamics — eICAB segmentation, FSL registration, centerline-based flow
 measurement, and TOF morphometrics, in 12 chainable stages.
@@ -53,6 +53,6 @@ skip controls and an attention-usage probe, portable model export.
 ::::
 
 ```{note}
-This section currently covers PESA-Health, QVTPy, TopBrain and CViT. Sibling cohort pipelines already exist in
+This section currently covers PESA-Health, NeuroVasQ, TopBrain and CViT. Sibling cohort pipelines already exist in
 <../gui/index>`'s Pipelines category) and are planned for future documentation passes.
 ```

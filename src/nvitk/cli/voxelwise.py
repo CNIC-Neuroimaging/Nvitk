@@ -243,7 +243,7 @@ def _submit_sge(
     fragments inside this one job, on the slots SGE granted (``NSLOTS``).
 
     ``qsub`` does not exist on a workstation, so this never shells out to it directly: the script
-    is written locally, published over sshfs, and executed over SSH; the same six steps the qvtpy and
+    is written locally, published over sshfs, and executed over SSH; the same six steps the neurovasq and
     pesa_health pipelines take.
     """
     from nvitk.cluster import sge_json as sj
@@ -468,7 +468,7 @@ def design_options(f):
         help="Centre the EVs, as randomise expects alongside an intercept.",
     )(f)
     f = click.option(
-        "--pipeline-kind", default="qvtpy", show_default=True,
+        "--pipeline-kind", default="neurovasq", show_default=True,
         help="Measurement family the design frame is built from.",
     )(f)
     f = click.option(

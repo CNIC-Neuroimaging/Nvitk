@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Remove a subject's qvtpy results from the dataset, leaving everything else about them intact.
+"""Remove a subject's neurovasq results from the dataset, leaving everything else about them intact.
 
 Description
 -----------
 When a 4D-flow acquisition turns out to be unusable (a segmentation that leaked into a
 neighbouring structure, a mis-scaled reconstruction, a failed gating) the subject should drop out
 of the flow analyses without disappearing from the study. Their clinical variables, cognitive
-scores, morphometrics and imaging assets are all still valid; only the qvtpy-derived measurements
+scores, morphometrics and imaging assets are all still valid; only the neurovasq-derived measurements
 are not.
 
 So this deletes exactly two things:
 
 ===================================  =========================================================
 ``image_measurements``               rows whose ``pipeline_id`` is ``4dflow_v1`` (stage-6
-                                     hemodynamics) or ``qvtpy`` (stage-9 automatic QC)
+                                     hemodynamics) or ``neurovasq`` (stage-9 automatic QC)
 ``clinical_measurements``            the three subject-level autoQC variables
                                      (``qc_ap_share``, ``qc_ap_flag``, ``qc_subject_flag``)
 ===================================  =========================================================
@@ -48,16 +48,16 @@ import pandas as pd
 
 from nvitk.core.logger import Logger
 from nvitk.db.xnat import parse_subject_tokens
-from nvitk.pipes.qvtpy.common.db_publish import QVTPY_PIPELINE_ID
-from nvitk.pipes.qvtpy.stage9_autoqc import QC_VARIABLES
+from nvitk.pipes.neurovasq.common.db_publish import NEUROVASQ_PIPELINE_ID
+from nvitk.pipes.neurovasq.stage9_autoqc import QC_VARIABLES
 
 log = Logger()
 
-#: qvtpy writes its measurements under two pipeline ids: stage 6 publishes the hemodynamics as
-#: ``4dflow_v1``, stage 9 publishes the automatic QC variables as ``qvtpy``. Morphometrics
+#: neurovasq writes its measurements under two pipeline ids: stage 6 publishes the hemodynamics as
+#: ``4dflow_v1``, stage 9 publishes the automatic QC variables as ``neurovasq``. Morphometrics
 #: (``tof_morpho_v1``) are deliberately absent: they come from the TOF acquisition, not the 4D
 #: flow, and stay valid when the flow scan does not.
-IMAGE_PIPELINES: tuple[str, ...] = (QVTPY_PIPELINE_ID, "qvtpy")
+IMAGE_PIPELINES: tuple[str, ...] = (NEUROVASQ_PIPELINE_ID, "neurovasq")
 
 #: Subject-level autoQC variables, taken from the stage-9 registry so the two cannot drift apart.
 CLINICAL_VARIABLES: tuple[str, ...] = tuple(
@@ -73,7 +73,7 @@ def rows_to_drop(
     Boolean mask of *frame*'s rows belonging to *subjects* and matching *values* in *column*.
 
     Both conditions must hold: a subject's rows from another pipeline stay, and another subject's
-    qvtpy rows stay. Comparison is on strings because ``pipeline_id`` and ``variable_id`` can come
+    neurovasq rows stay. Comparison is on strings because ``pipeline_id`` and ``variable_id`` can come
     back as categoricals or objects depending on how the Parquet was written.
     """
     if frame.empty or column not in frame.columns or "subject_uid" not in frame.columns:
@@ -96,11 +96,11 @@ def describe_drop(frame: pd.DataFrame, mask: pd.Series, *, column: str) -> str:
 
 
 # Dataset surgery
-def drop_subject_qvtpy(
+def drop_subject_neurovasq(
     repo: Any, *, subjects: list[str], write: bool = False
 ) -> dict[str, int]:
     """
-    Delete the qvtpy rows of *subjects* from both measurement tables.
+    Delete the neurovasq rows of *subjects* from both measurement tables.
 
     Reads with ``cohort_id=False`` so a subject outside the catalog's default cohort is still
     reachable: a scan being excluded is exactly the kind of row a cohort filter might already be
@@ -144,7 +144,7 @@ def drop_subject_qvtpy(
                 table,
                 kept,
                 provenance={
-                    "operation": "drop_subject_qvtpy",
+                    "operation": "drop_subject_neurovasq",
                     "subjects": ",".join(subjects),
                     "rows_removed": int(mask.sum()),
                 },
@@ -166,7 +166,7 @@ def drop_subject_qvtpy(
 @click.option(
     "--subjects",
     required=True,
-    help="Comma/space-separated subject_uid(s) whose qvtpy results should be removed.",
+    help="Comma/space-separated subject_uid(s) whose neurovasq results should be removed.",
 )
 @click.option(
     "--dataset",
@@ -181,8 +181,8 @@ def drop_subject_qvtpy(
     help="Actually delete the rows. The default only reports what would go.",
 )
 def main(subjects: str, dataset: Path | None, write: bool) -> None:
-    """Drop a subject's qvtpy 4D-flow measurements and autoQC variables from the dataset."""
-    from nvitk.pipes.qvtpy.stage9_autoqc import _open_repo
+    """Drop a subject's neurovasq 4D-flow measurements and autoQC variables from the dataset."""
+    from nvitk.pipes.neurovasq.stage9_autoqc import _open_repo
 
     wanted = parse_subject_tokens(subjects)
     if not wanted:
@@ -197,18 +197,18 @@ def main(subjects: str, dataset: Path | None, write: bool) -> None:
         ) from exc
 
     log.info(
-        "Dropping qvtpy results for %d subject(s): %s", len(wanted), ", ".join(wanted)
+        "Dropping neurovasq results for %d subject(s): %s", len(wanted), ", ".join(wanted)
     )
     log.info(
         "image_measurements pipelines: %s  |  clinical variables: %s",
         ", ".join(IMAGE_PIPELINES), ", ".join(CLINICAL_VARIABLES),
     )
 
-    removed = drop_subject_qvtpy(repo, subjects=wanted, write=write)
+    removed = drop_subject_neurovasq(repo, subjects=wanted, write=write)
     total = sum(removed.values())
 
     if not total:
-        click.echo("Nothing matched — these subjects have no qvtpy rows in this dataset.")
+        click.echo("Nothing matched — these subjects have no neurovasq rows in this dataset.")
         return
     if write:
         click.echo(

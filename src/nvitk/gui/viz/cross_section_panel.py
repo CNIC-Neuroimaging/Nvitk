@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from qtpy.QtCore import QTimer, Signal
 from qtpy.QtWidgets import QCheckBox, QLabel, QVBoxLayout, QWidget
 
 from nvitk.gui.viz.left_dock import attach_left_inspection_dock
@@ -26,11 +27,22 @@ def _finite_or_none(value: Any) -> float | None:
 
 
 class CrossSectionPanel(QWidget):
-    """Dock widget showing intensity + mask overlay and optional flow waveforms."""
+    """Dock widget showing intensity + mask overlay and optional flow waveforms.
+
+    Two display toggles drive 3D overlays owned by the cross-section session:
+    ``flow_direction_toggled`` (oriented flow direction along every vessel) and
+    ``plane_vectors_toggled`` (through-plane velocity arrows on the picked plane, animated
+    over the cardiac cycle; ``phase_tick`` advances them when no 4D layer drives the time).
+    """
+
+    flow_direction_toggled = Signal(bool)
+    plane_vectors_toggled = Signal(bool)
+    phase_tick = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        """Build the pick-toggle checkbox and the slice/waveform Matplotlib canvases."""
+        """Build the pick / display toggles and the slice/waveform Matplotlib canvases."""
         super().__init__(parent)
+        self._phase_line = None
         self._title = QLabel("Click a centerline in 3D to view cross-section")
         self._title.setWordWrap(True)
         layout = QVBoxLayout()
@@ -41,6 +53,27 @@ class CrossSectionPanel(QWidget):
             "a cross-section pick on left-click."
         )
         layout.addWidget(self._pick_toggle)
+        self._direction_toggle = QCheckBox("Show flow direction (all vessels)")
+        self._direction_toggle.setToolTip(
+            "Arrows along every vessel of the mask pointing the way positive flow is counted: "
+            "the oriented tangent the measurement uses (neurovasq conventions: ICA/VA from their "
+            "inlet, branches away from their parent, sinuses towards / away from the "
+            "confluence). Grey arrows: no convention for that label, centerline order."
+        )
+        self._direction_toggle.toggled.connect(self.flow_direction_toggled.emit)
+        layout.addWidget(self._direction_toggle)
+        self._plane_toggle = QCheckBox("Flow vectors on the 3D plane (animated)")
+        self._plane_toggle.setToolTip(
+            "Replace the picked plane by the through-plane velocity measured in the lumen, "
+            "one arrow per plane sample, through the cardiac cycle. Red = along the flow "
+            "direction, blue = reversed. Follows the time slider when a 4D phase layer is "
+            "loaded, else plays on its own."
+        )
+        self._plane_toggle.toggled.connect(self.plane_vectors_toggled.emit)
+        layout.addWidget(self._plane_toggle)
+        self._timer = QTimer(self)
+        self._timer.setInterval(120)
+        self._timer.timeout.connect(self.phase_tick.emit)
         layout.addWidget(self._title)
         self._slice_canvas = None
         self._slice_fig = None
@@ -75,6 +108,45 @@ class CrossSectionPanel(QWidget):
         """Check/uncheck the pick-toggle checkbox."""
         self._pick_toggle.setChecked(bool(enabled))
 
+    def is_flow_direction_shown(self) -> bool:
+        """True when the all-vessel flow-direction overlay is requested."""
+        return bool(self._direction_toggle.isChecked())
+
+    def is_plane_vectors_shown(self) -> bool:
+        """True when the picked plane should show animated flow vectors."""
+        return bool(self._plane_toggle.isChecked())
+
+    def set_flow_available(self, available: bool) -> None:
+        """Enable the plane-vector toggle only when velocity volumes were given."""
+        self._plane_toggle.setEnabled(bool(available))
+        if not available:
+            self._plane_toggle.setToolTip("Needs the AP / RL / FH phase layers.")
+
+    def start_phase_clock(self) -> None:
+        """Tick ``phase_tick`` periodically (self-driven cardiac playback)."""
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def stop_phase_clock(self) -> None:
+        """Stop the self-driven cardiac playback."""
+        self._timer.stop()
+
+    def set_phase_marker(self, phase: int | None) -> None:
+        """Mark cardiac *phase* on the waveform axes (``None`` removes the marker)."""
+        if self._wave_ax is None or self._wave_canvas is None:
+            return
+        if self._phase_line is not None:
+            try:
+                self._phase_line.remove()
+            except Exception:  # noqa: BLE001 (axes may have been cleared)
+                pass
+            self._phase_line = None
+        if phase is not None and self._wave_ax.lines:
+            self._phase_line = self._wave_ax.axvline(
+                float(phase), color="#7a7a7a", lw=1.0, ls="--", zorder=0
+            )
+        self._wave_canvas.draw_idle()
+
     def clear(self, message: str = "") -> None:
         """Clear both the slice and waveform canvases, optionally updating the title to *message*."""
         if message:
@@ -85,6 +157,7 @@ class CrossSectionPanel(QWidget):
             self._slice_canvas.draw_idle()
         if self._wave_ax is not None and self._wave_canvas is not None:
             self._wave_ax.clear()
+            self._phase_line = None
             self._wave_ax.set_axis_off()
             self._wave_canvas.draw_idle()
 
@@ -131,13 +204,16 @@ class CrossSectionPanel(QWidget):
         """Plot each flow waveform in *waveforms* on the waveform axes, color-coding by offset from
         the selected cross-section (blue = selected, red = upstream, green = downstream).
 
-        Each curve's cardiac time-averaged flow magnitude (``mean_flow_ml_min``) is appended to its
-        legend entry, and the selected station's value is called out in a box beside the curves:
-        mL/min is the reporting unit, while the curves stay in the ml/s the pipeline computes.
+        Flows are **signed** (positive = the vessel's flow direction, the oriented tangent drawn in
+        3D), so a reversal dips below the zero line. Each curve's cardiac time-averaged flow
+        (``mean_flow_ml_min``) is appended to its legend entry, and the selected station's value is
+        called out above the curves: mL/min is the reporting unit, while the curves stay in the
+        ml/s the pipeline computes.
         """
         if self._wave_ax is None or self._wave_canvas is None:
             return
         self._wave_ax.clear()
+        self._phase_line = None
         if not waveforms:
             self._wave_ax.set_axis_off()
             self._wave_canvas.draw_idle()
@@ -170,7 +246,9 @@ class CrossSectionPanel(QWidget):
                 label = f"{offset:+d} idx {index}{flow_txt}"
                 lw = 1.4
             self._wave_ax.plot(phases, flow, color=color, lw=lw, label=label)
-        # Time-averaged |Q| at the picked station: the headline number, kept out
+        if phases is not None:
+            self._wave_ax.axhline(0.0, color="#555555", lw=0.8, ls=":", zorder=0)
+        # Time-averaged signed Q at the picked station: the headline number, kept out
         # of the legend stack so it survives a narrow dock.
         self._wave_ax.set_title(
             f"Q̄ = {selected_mean_ml_min:.1f} mL/min"

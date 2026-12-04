@@ -1195,7 +1195,7 @@ def repair_icas(
     spacing: Sequence[float] | None = None, pretess: bool = True,
 ) -> dict[str, Any]:
     """:func:`repair_label` (pretess + loop cuts) on each ICA of *labels* (in place, host or
-    CuPy), as the eICAB post-process and qvtpy stage 4 apply it; a compact log per ICA. The cuts
+    CuPy), as the eICAB post-process and neurovasq stage 4 apply it; a compact log per ICA. The cuts
     run on the host; the intensity crosses once."""
     inten = to_numpy(intensity)
     out: dict[str, Any] = {}

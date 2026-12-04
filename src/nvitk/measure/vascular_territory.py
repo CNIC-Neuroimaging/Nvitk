@@ -3,7 +3,7 @@ Vascular territories — which brain regions a segmented vessel irrigates.
 
 Description
 -----------
-Given a multilabel vessel segmentation (eICAB, TopBrain, QVTPy... any label set whose names
+Given a multilabel vessel segmentation (eICAB, TopBrain, NeuroVasQ... any label set whose names
 say which artery each label is) and a brain parcellation placed in the same world space, this
 estimates the territory of every vessel and how much of each parcellation region it supplies.
 
@@ -11,7 +11,7 @@ Model
 -----
 1. **Vessel identity from its name.** :func:`classify_vessel` reads side, artery family and
    segment from names as different as ``LMCA_M2`` (eICAB), ``R-P1P2`` (TopBrain) and ``LVA``
-   (QVTPy). Veins and extracranial branches are not classified, and take no part.
+   (NeuroVasQ). Veins and extracranial branches are not classified, and take no part.
 2. **Supply tree.** :func:`supply_tree` links the classified vessels downstream: ICA -> MCA /
    ACA / AChA / PCom, VA -> basilar + PICA, basilar -> PCAs / SCAs / AICAs, and each segment
    to the next (M1 -> M2 -> M3...). The communicating arteries are collaterals: by default
@@ -116,7 +116,7 @@ def classify_vessel(name: str | None) -> VesselClass | None:
     Side, artery family and segment of a vessel label, read from its *name*.
 
     Handles the eICAB (``LICA``, ``LMCA_M1``, ``LACA_A2``, ``BASILAR``, ``ACOMM``), TopBrain
-    (``R-M1``, ``L-P1P2``, ``R-ICA-C6-C7``, ``3rd-A2``, ``BA``) and QVTPy (``LVA``, ``RPCA_P2``)
+    (``R-M1``, ``L-P1P2``, ``R-ICA-C6-C7``, ``3rd-A2``, ``BA``) and NeuroVasQ (``LVA``, ``RPCA_P2``)
     vocabularies, and free text such as ``Left vertebral``. Returns ``None`` for veins,
     extracranial branches and names it does not recognise.
     """

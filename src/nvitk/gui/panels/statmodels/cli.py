@@ -31,7 +31,7 @@ from pathlib import Path
 
 from nvitk.core.logger import Logger
 
-from .constants import PIPELINE_KIND_ITEMS, PIPELINE_KIND_QVTPY
+from .constants import PIPELINE_KIND_ITEMS, PIPELINE_KIND_NEUROVASQ
 
 log = Logger()
 
@@ -60,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-k",
         "--kind",
         choices=[key for _label, key in PIPELINE_KIND_ITEMS],
-        default=PIPELINE_KIND_QVTPY,
+        default=PIPELINE_KIND_NEUROVASQ,
         help="Pipeline kind to open on (default: %(default)s).",
     )
     parser.add_argument(

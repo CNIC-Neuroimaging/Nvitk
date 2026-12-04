@@ -307,7 +307,7 @@ def build_database(
             )
             if with_pipeline_xnat:
                 log(
-                    f"Indexing qvtpy/eICAB experiment resources for {project_id} "
+                    f"Indexing neurovasq/eICAB experiment resources for {project_id} "
                     f"(download={pipeline_download})"
                 )
                 sync_xnat_pipeline_resources(
@@ -424,7 +424,7 @@ def main(argv: Iterable[str] | None = None) -> None:
     parser.add_argument(
         "--with-pipeline-xnat",
         action="store_true",
-        help="Index qvtpy/eICAB XNAT experiment resources into assets (requires --with-xnat)",
+        help="Index neurovasq/eICAB XNAT experiment resources into assets (requires --with-xnat)",
     )
     parser.add_argument(
         "--pipeline-download-root",
@@ -435,18 +435,18 @@ def main(argv: Iterable[str] | None = None) -> None:
     parser.add_argument(
         "--pipeline-download",
         action="store_true",
-        help="Download eicab/qvtpy experiment resources while indexing (requires --pipeline-download-root)",
+        help="Download eicab/neurovasq experiment resources while indexing (requires --pipeline-download-root)",
     )
     parser.add_argument(
         "--index-local-pipeline",
         action="store_true",
-        help="Index local <results>/<subject>/eicab and .../qvtpy trees into assets",
+        help="Index local <results>/<subject>/eicab and .../neurovasq trees into assets",
     )
     parser.add_argument(
         "--pipeline-results-root",
         type=Path,
         default=None,
-        help="QVTPy results root for --index-local-pipeline",
+        help="NeuroVasQ results root for --index-local-pipeline",
     )
     parser.add_argument("--build-sqlite-index", action="store_true")
     parser.add_argument(

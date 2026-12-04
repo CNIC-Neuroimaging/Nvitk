@@ -36,7 +36,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-DEFAULT_RESULTS = Path("/data_lab_MCC/imarcoss/LabMCC/RESULTS/QVTPy")
+DEFAULT_RESULTS = Path("/data_lab_MCC/imarcoss/LabMCC/RESULTS/NeuroVasQ")
 ICA_NAMES = ("LICA", "RICA")
 #: cow_morpho's siphon thresholds in true curvature units (its 0.10 is on κ/2) and its dilation.
 COW_KAPPA = 0.20

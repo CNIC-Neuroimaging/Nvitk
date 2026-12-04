@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plot the automatic 4D-flow QC metrics published by the qvtpy stage 9.
+"""Plot the automatic 4D-flow QC metrics published by the neurovasq stage 9.
 
 Reads the ``qc_*`` variables straight out of the dataset and draws the views that answer
 "how healthy is this cohort's flow data, and where is the damage concentrated?":
@@ -21,7 +21,7 @@ Examples::
     python scripts/pesa_brain/plotter/autoqc_summary.py --output-path /tmp/qc
 
     python scripts/pesa_brain/plotter/autoqc_summary.py \\
-        --output-path /tmp/qc --pipeline qvtpy --export-csv
+        --output-path /tmp/qc --pipeline neurovasq --export-csv
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ from nvitk.measure.hemodynamics import (
     CONSERVATION_TOL,
     SEGMENT_CV_TOL,
 )
-from nvitk.pipes.qvtpy.stage9_autoqc import QC_LABELS, QC_VARIABLES
+from nvitk.pipes.neurovasq.stage9_autoqc import QC_LABELS, QC_VARIABLES
 
 log = Logger()
 
@@ -84,7 +84,7 @@ def conservation_tolerances() -> dict[str, tuple[float, ...]]:
     *that* rule's tolerance, so its applicable gate depends on the subject. Both are returned; the
     figures draw the stricter one solid and the looser one as an outer band.
     """
-    from nvitk.pipes.qvtpy.stage9_autoqc import AutoQcConfig, _autoqc_conservation_specs
+    from nvitk.pipes.neurovasq.stage9_autoqc import AutoQcConfig, _autoqc_conservation_specs
 
     out: dict[str, set[float]] = {}
     for _key, anchors, tol in _autoqc_conservation_specs(AutoQcConfig()):
@@ -115,7 +115,7 @@ def _canonicalize_vessel_frame(vessel: pd.DataFrame) -> pd.DataFrame:
     """
     Collapse mixed region spellings onto one display label per vessel.
 
-    Without this, a cohort that mixed ``4dflow_v2`` (``left_ica``) and ``qvtpy`` (``LICA``) imports
+    Without this, a cohort that mixed ``4dflow_v2`` (``left_ica``) and ``neurovasq`` (``LICA``) imports
     draws every vessel twice (once per spelling), and the pass-rate / violin plots look like
     duplicated anatomy.
     """
@@ -190,7 +190,7 @@ def load_flow(repo, *, pipeline: str = "", variable: str = "flow_mean") -> pd.Da
     stage 9 infers it: a dataset holding mL/s would otherwise regress fine and report nonsense
     intercepts.
     """
-    from nvitk.pipes.qvtpy.stage9_autoqc import infer_flow_scale
+    from nvitk.pipes.neurovasq.stage9_autoqc import infer_flow_scale
 
     empty = pd.DataFrame(columns=["subject_uid", "region_id", "flow_ml_min"])
     image = repo.get("image_measurements", cohort_id=False)
@@ -227,7 +227,7 @@ def plot_consensus_junctions(
     """
     import matplotlib.pyplot as plt
 
-    from nvitk.pipes.qvtpy.stage9_autoqc import (
+    from nvitk.pipes.neurovasq.stage9_autoqc import (
         CONSENSUS_JUNCTIONS, consensus_junction_report, robust_range,
     )
     from nvitk.stats.vessel_network import canonical_node
@@ -383,7 +383,7 @@ def plot_conservation(
     import seaborn as sns
     from matplotlib.patches import Patch, Rectangle
 
-    from nvitk.pipes.qvtpy.stage9_autoqc import robust_range
+    from nvitk.pipes.neurovasq.stage9_autoqc import robust_range
 
     if vessel.empty or "qc_conservation" not in vessel.columns:
         return None
@@ -650,7 +650,7 @@ def summary_table(vessel: pd.DataFrame, subject: pd.DataFrame) -> pd.DataFrame:
 )
 def main(output_path: Path, dataset: Path | None, pipeline: str, export_csv: bool) -> None:
     """Plot the automatic QC metrics for the 4D-flow measurements in a dataset."""
-    from nvitk.pipes.qvtpy.stage9_autoqc import _open_repo
+    from nvitk.pipes.neurovasq.stage9_autoqc import _open_repo
 
     try:
         repo = _open_repo(dataset)
@@ -663,7 +663,7 @@ def main(output_path: Path, dataset: Path | None, pipeline: str, export_csv: boo
     vessel, subject = load_qc(repo, pipeline=pipeline)
     if vessel.empty and subject.empty:
         raise click.ClickException(
-            "No qc_* measurements in this dataset. Run 'nvitk-qvtpy-autoqc' first."
+            "No qc_* measurements in this dataset. Run 'nvitk-neurovasq-autoqc' first."
         )
     log.info(
         "Loaded %d vessel row(s) over %d subject(s), and %d subject-level row(s).",
@@ -696,7 +696,7 @@ def main(output_path: Path, dataset: Path | None, pipeline: str, export_csv: boo
 
     # Cohort-level consistency: the validation statistic, not the per-scan gate
     if not flow.empty:
-        from nvitk.pipes.qvtpy.stage9_autoqc import consensus_junction_report
+        from nvitk.pipes.neurovasq.stage9_autoqc import consensus_junction_report
 
         consensus = consensus_junction_report(flow)
         trimmed = consensus_junction_report(flow, robust=True)

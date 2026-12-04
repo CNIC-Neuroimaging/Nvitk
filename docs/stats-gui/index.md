@@ -12,7 +12,7 @@ dataframe and model — so a second hypothesis is a new tab rather than a reload
 the first one. See [Sessions](#sessions).
 
 ```{code-block} bash
-nvitk-statsmodels --dataset /path/to/dataset --kind qvtpy
+nvitk-statsmodels --dataset /path/to/dataset --kind neurovasq
 ```
 
 ## Command reference
@@ -23,7 +23,7 @@ click-based), so its options are listed here directly rather than auto-rendered:
 | Option | Purpose |
 |---|---|
 | `-d`, `--dataset` | Path to the dataset (`DataRepo` root) to load measurements from. |
-| `-k`, `--kind` | Pipeline kind to analyze — one of `qvtpy`, `asl`, `t1`, `flair`, `tof` (below). |
+| `-k`, `--kind` | Pipeline kind to analyze — one of `neurovasq`, `asl`, `t1`, `flair`, `tof` (below). |
 | `--load NAME_OR_PATH` | Restore a previously saved model configuration. |
 | `--reload` | Force-reload data even if a cached frame exists. |
 | `--log-level` | Logging verbosity. |
@@ -35,7 +35,7 @@ Model configurations are saved to and loaded from
 
 | Kind | Cohort data |
 |---|---|
-| `qvtpy` | 4D-flow hemodynamics (see {doc}`../pipelines/qvtpy`) |
+| `neurovasq` | 4D-flow hemodynamics (see {doc}`../pipelines/neurovasq`) |
 | `asl` | ASL perfusion (CBF/ATT) |
 | `t1` | T1 volumetry |
 | `flair` | FLAIR white-matter hyperintensities |

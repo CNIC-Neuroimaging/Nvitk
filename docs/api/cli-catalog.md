@@ -54,12 +54,12 @@ commands backing the entry points in the table below.
 | `nvitk-pesa-health-qc` | QC report |
 | `nvitk-pesa-health-qc-portal` | QC review portal |
 | `nvitk-pesa-health-sync-measurements` | Publish measurements to the DB |
-| **PESA-Brain cohort pipelines** — see {doc}`../pipelines/qvtpy` | |
-| `nvitk-qvtpy` | 4D-flow hemodynamics pipeline |
-| `nvitk-qvtpy-flowshow` | 4D-flow interactive viewer |
-| `nvitk-qvtpy-sync-measurements` | Publish hemodynamics + morphometrics to the DB |
-| `nvitk-qvtpy-xnat-upload` | XNAT upload (`--replace` mirrors the local results) |
-| `nvitk-qvtpy-autoqc` | Automated QC |
+| **PESA-Brain cohort pipelines** — see {doc}`../pipelines/neurovasq` | |
+| `nvitk-neurovasq` | 4D-flow hemodynamics pipeline |
+| `nvitk-neurovasq-flowshow` | 4D-flow interactive viewer |
+| `nvitk-neurovasq-sync-measurements` | Publish hemodynamics + morphometrics to the DB |
+| `nvitk-neurovasq-xnat-upload` | XNAT upload (`--replace` mirrors the local results) |
+| `nvitk-neurovasq-autoqc` | Automated QC |
 | **Database / sync** | |
 | `nvitk-xnat-sync` | XNAT dataset sync |
 | `nvitk-xnat-pipeline-sync` | XNAT pipeline-resource sync |

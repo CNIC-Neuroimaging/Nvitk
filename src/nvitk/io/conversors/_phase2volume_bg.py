@@ -282,11 +282,11 @@ def subtract_polynomial_background(
     return_background: bool = False,
 ):
     """*volume* with its spatial polynomial background (:func:`polynomial_background`)
-    subtracted: the correction qvtpy applies to the complex difference.
+    subtracted: the correction neurovasq applies to the complex difference.
 
     A 3D volume is fitted on itself. A 3D+t image (*time_axis* names its time
     axis, any position) is corrected frame by frame: with *per_frame* each frame
-    gets its own fit (qvtpy's ``ComplexDifference_4D`` correction), otherwise one
+    gets its own fit (neurovasq's ``ComplexDifference_4D`` correction), otherwise one
     background is fitted on the temporal mean and taken off every frame (the
     scheme of its velocity correction: steadier on noisy frames).
 

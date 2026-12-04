@@ -72,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
             keep_aux_outputs=args.keep_aux_outputs,
         )
         if args.post_process_eicab:
-            from nvitk.pipes.qvtpy.util.eicab.eicab_postprocess import postprocess_eicab_directory
+            from nvitk.pipes.neurovasq.util.eicab.eicab_postprocess import postprocess_eicab_directory
 
             postprocess_eicab_directory(args.output, tof_original_path=args.input, siphon=args.eicab_pp_siphon,
                                         distal=args.eicab_pp_distal)

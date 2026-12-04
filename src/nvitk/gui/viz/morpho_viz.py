@@ -20,7 +20,7 @@ from nvitk.gui.core.spatial import layer_spacing, layer_spatial_kwargs
 from nvitk.gui.viz.layers import install_points_style_sync
 from nvitk.gui.viz.left_dock import attach_left_inspection_dock
 from nvitk.measure.morpho.export_utils.report import aggregate_summary_by_vessel as _aggregate_summary_by_vessel
-from nvitk.pipes.qvtpy.util.eicab.morpho_paths import STAGE7_SKIP_MARKER
+from nvitk.pipes.neurovasq.util.eicab.morpho_paths import STAGE7_SKIP_MARKER
 
 log = Logger()
 

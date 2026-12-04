@@ -12,7 +12,7 @@ Every skeleton / centerline tool in nvitk picks one of :data:`SKELETON_METHODS`:
 ``native``
     scikit-image's 3D thinning (the historical behaviour); branch polylines are re-centred on the
     lumen when a network is requested (:mod:`nvitk.morphology.centering`). The library default, so
-    the validated 4D-flow qvtpy stages keep their outputs.
+    the validated 4D-flow neurovasq stages keep their outputs.
 ``raycast``
     EXPIGEO ray probing of the mask surface (:mod:`nvitk.morphology.raycast_skeleton`).
     Experimental: offered everywhere, used by default nowhere.

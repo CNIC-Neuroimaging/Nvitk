@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sync qvtpy NIfTI subject trees between cluster/network and local storage.
+# Sync neurovasq NIfTI subject trees between cluster/network and local storage.
 #
 # Default direction (cluster -> local):
 #   remote/<subject>/{TOF,4DFlow,...}  ->  local/<subject>/
@@ -9,21 +9,21 @@
 #
 # Example (pull from SGE to workstation):
 #   ./scripts/move_nifti_sge \
-#     --subjects-csv pesabrain_qvtpy_eligible.csv \
+#     --subjects-csv pesabrain_neurovasq_eligible.csv \
 #     --local-root /home/imarcoss/NetVolumes/LAB_MCC/LabVF/PESA-Brain/DATA/NIFTI \
 #     --remote imarcoss@10.149.80.46:/data_lab_MCC/imarcoss/LabMCC/DATA/NIFTI
 #
 # Example (push back to network):
 #   ./scripts/move_nifti_sge --to-network \
-#     --subjects-csv pesabrain_qvtpy_eligible.csv \
+#     --subjects-csv pesabrain_neurovasq_eligible.csv \
 #     --local-root /home/imarcoss/NetVolumes/LAB_MCC/LabVF/PESA-Brain/DATA/NIFTI \
 #     --remote imarcoss@10.149.80.46:/data_lab_MCC/imarcoss/LabMCC/DATA/NIFTI
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=_qvtpy_move_common.sh
-source "${SCRIPT_DIR}/_qvtpy_move_common.sh"
+# shellcheck source=_neurovasq_move_common.sh
+source "${SCRIPT_DIR}/_neurovasq_move_common.sh"
 
 DEFAULT_LOCAL="/home/imarcoss/NetVolumes/LAB_MCC/LabVF/PESA-Brain/DATA/NIFTI"
 DEFAULT_REMOTE="imarcoss@10.149.80.46:/data_lab_MCC/imarcoss/LabMCC/DATA/NIFTI"
@@ -38,7 +38,7 @@ usage() {
   cat <<EOF
 Usage: $(basename "$0") --subjects-csv FILE [options]
 
-Sync qvtpy NIfTI subject folders (TOF/, 4DFlow/, ...) between local and
+Sync neurovasq NIfTI subject folders (TOF/, 4DFlow/, ...) between local and
 network/cluster roots via rsync.
 
 Required:

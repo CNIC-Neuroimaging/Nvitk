@@ -193,7 +193,7 @@ class StageSpec:
 def python_module_argv(module: str, *, python: str = "python") -> list[str]:
     """Argv prefix for in-container workers: ``python -m <module>``.
 
-    Use with relative-import package modules (e.g. ``nvitk.pipes.qvtpy.stage0_convert``).
+    Use with relative-import package modules (e.g. ``nvitk.pipes.neurovasq.stage0_convert``).
     Requires ``PYTHONPATH`` to include the tree that contains the ``nvitk`` package
     (typically ``/nvitk/src/`` via :class:`SingularityBinds`).
     """

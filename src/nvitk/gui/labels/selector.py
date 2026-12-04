@@ -141,7 +141,7 @@ def _swatch_stylesheet(rgba: np.ndarray) -> str:
 
 
 class LabelSelectorWidget(QGroupBox):
-    """Select label ids using an optional named vocabulary (eICAB, QVTpy, TS, ...)."""
+    """Select label ids using an optional named vocabulary (eICAB, NeuroVasQ, TS, ...)."""
 
     selection_changed = Signal()
 

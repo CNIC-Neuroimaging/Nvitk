@@ -60,7 +60,7 @@ NumPy-only replacements for nvitk's CuPy backend / Rich logger / Image type:
 | `measure/morpho/surface.py` | `366e05b27e1a1bb9` |
 | `measure/morpho/topology/eicab_topology.json` | `ba464f5bb62619aa` |
 | `measure/morpho/topology/mouse_root_topology.json` | `631d2a3d93bca85b` |
-| `measure/morpho/topology/qvtpy_topology.json` | `77af2665b9228b1a` |
+| `measure/morpho/topology/neurovasq_topology.json` | `77af2665b9228b1a` |
 | `measure/morpho/topology_io.py` | `c879d09d80df9b54` |
 | `measure/morpho/tree_regions.py` | `119a74e07bf5db17` |
 | `measure/morpho/tree_segments.py` | `8e97fbb8631c110c` |

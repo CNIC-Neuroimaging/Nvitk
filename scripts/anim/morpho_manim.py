@@ -1,4 +1,4 @@
-"""Manim animation of the TOF morphometrics (qvtpy stage 7), on the example subject.
+"""Manim animation of the TOF morphometrics (neurovasq stage 7), on the example subject.
 
 What :func:`nvitk.measure.morphometrics.run_morphometrics_case` measures, in general: the
 post-processed eICAB mask voxel by voxel, one surface per vessel, the VMTK centerlines from each
@@ -126,7 +126,7 @@ class TofMorphometrics(GLScene):
 
         # ------------------------------------------------------------------ 0 · voxels
         card = self.title_card("Measuring the arteries: TOF morphometrics",
-                               "qvtpy stage 7  ·  nvitk.measure.morphometrics (cow_morpho port)  ·  VMTK",
+                               "neurovasq stage 7  ·  nvitk.measure.morphometrics (cow_morpho port)  ·  VMTK",
                                "post-processed eICAB labels, 0.5 mm voxels")
         self.voxel_transition(vox, colors_of(lab), np.ones(len(vox)), run_time=T(2.6), delay=world[:, 2], lag=0.7,
                               extra=[FadeIn(card)])

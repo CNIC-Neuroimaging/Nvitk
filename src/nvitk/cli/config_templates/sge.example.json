@@ -79,11 +79,11 @@
       "default_sge_model_root": "<PATH_TO_TOTALSEGMENTATOR_WEIGHTS>",
       "default_sge_container_root": "<PATH_TO_NVITK_SIF>"
     },
-    "qvtpy": {
+    "neurovasq": {
       "sge_ngpu": 1,
       "sge_h_vmem": "40G",
-      "log_subdir": "QVTPY",
-      "err_subdir": "QVTPY",
+      "log_subdir": "NEUROVASQ",
+      "err_subdir": "NEUROVASQ",
       "default_sge_scripts_dir": "<DIR_FOR_GENERATED_JOB_SCRIPTS>",
       "default_sge_container_root": "<PATH_TO_NVITK_SIF>",
       "default_sge_model_root": "<PATH_TO_TOTALSEGMENTATOR_WEIGHTS>",

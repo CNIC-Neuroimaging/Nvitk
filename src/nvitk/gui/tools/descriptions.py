@@ -117,7 +117,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "measure_morphometrics": (
         "Run TOF morphometrics on the selected multilabel Labels layer. "
         "Topology dropdown lists JSON files under measure/morpho/topology "
-        "(eicab_topology.json for TOF/eICAB labels, qvtpy_topology.json for "
+        "(eicab_topology.json for TOF/eICAB labels, neurovasq_topology.json for "
         "4D-flow reference labels, mouse_root_topology.json, …); choose 'none' for "
         "vessel-wise metrics without CoW topology. Species selects the anatomical "
         "frame used to find each vessel's proximal end: 'auto' reads it from the "
@@ -175,14 +175,14 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     ),
     "viz_vessel_hemo": (
         "Active layer = stage-4 multilabel segmentation. Requires AP/RL/FH and angio/CD "
-        "layers. Computes PITC and PWV together (same defaults as qvtpy stage 6: "
+        "layers. Computes PITC and PWV together (same defaults as neurovasq stage 6: "
         "supersampled plane, no in-plane resegmentation). After "
         "run, use the diagnostics dock to switch plots (PITC / PWV / Bjornfoot), color "
         "stations by feature, choose colormap / contrast caps, and toggle the legend."
     ),
     "viz_tof_morphometrics": (
-        "Load qvtpy stage-7 morphometrics centerline VTPs for debugging. Set stage7_dir "
-        "to <subject>/qvtpy/stage7_morphometrics. Color samples by radius, stenosis, or "
+        "Load neurovasq stage-7 morphometrics centerline VTPs for debugging. Set stage7_dir "
+        "to <subject>/neurovasq/stage7_morphometrics. Color samples by radius, stenosis, or "
         "curvature; a left dock shows Path Summary scalars when available."
     ),
     "export_view_png": (
@@ -193,7 +193,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "4D flow vectors overlay)."
     ),
     "recon_background_correction": (
-        "Polynomial background correction, as qvtpy applies it to the 4D-flow complex difference: "
+        "Polynomial background correction, as neurovasq applies it to the 4D-flow complex difference: "
         "fit a smooth spatial polynomial on the lowest-valued voxels (lowest |values| for a signed "
         "phase/velocity map), subtract it, floor magnitudes at 0. 3D, or 3D+t per frame / on the "
         "temporal mean."
@@ -250,8 +250,8 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "Updates spacing/affine metadata when available."
     ),
     "oblique_slice": "Extract an oblique 2D slice through the volume.",
-    "qvtpy_locs": "Load or generate QVTpy LOC CSV and show as points.",
-    "measure_loc_hemodynamics": "Hemodynamics along LOC centerlines (QVTpy-style).",
+    "neurovasq_locs": "Load or generate NeuroVasQ LOC CSV and show as points.",
+    "measure_loc_hemodynamics": "Hemodynamics along LOC centerlines (NeuroVasQ-style).",
     "measure_mask_hemodynamics": "Mean flow statistics inside a vessel mask.",
     "volume_mm3": "Report label volume in mm³.",
     "volume_cc": "Report label volume in cc.",

@@ -293,7 +293,7 @@ def publish_groupings(
 )
 def main(dataset: Path | None, write: bool) -> None:
     """Derive APOE carrier flags and allele counts from the stored genotype."""
-    from nvitk.pipes.qvtpy.stage9_autoqc import _open_repo
+    from nvitk.pipes.neurovasq.stage9_autoqc import _open_repo
 
     try:
         repo = _open_repo(dataset)

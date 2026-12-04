@@ -328,7 +328,7 @@ def main(
     write: bool,
 ) -> None:
     """Import the FreeSurfer cortical/subcortical long-format exports."""
-    from nvitk.pipes.qvtpy.stage9_autoqc import _open_repo
+    from nvitk.pipes.neurovasq.stage9_autoqc import _open_repo
 
     only = [m.strip() for m in (measurements or "").split(",") if m.strip()] or None
     sources = [

@@ -256,8 +256,8 @@ TABLE: dict[str, ToolMeta] = {
     "fsl_meants": T("measure", "Intensity", "fmri", suite="FSL"),
     "suv_stats": T("measure", "PET", "pet", "whole-body"),
     "measure_generate_suv": T("measure", "PET", "pet", "whole-body"),
-    "qvtpy_locs": T("measure", "Hemodynamics", "4dflow", "vascular", suite="QVTpy"),
-    "measure_loc_hemodynamics": T("measure", "Hemodynamics", "4dflow", "vascular", suite="QVTpy"),
+    "neurovasq_locs": T("measure", "Hemodynamics", "4dflow", "vascular", suite="NeuroVasQ"),
+    "measure_loc_hemodynamics": T("measure", "Hemodynamics", "4dflow", "vascular", suite="NeuroVasQ"),
     "measure_mask_hemodynamics": T("measure", "Hemodynamics", "4dflow", "vascular"),
     "measure_morphometrics": T("measure", "Morphometry", "mra ct", "vascular"),
     "intensity_similarity": T("measure", "Similarity"),
@@ -277,7 +277,7 @@ TABLE: dict[str, ToolMeta] = {
     "viz_vessel_cpr": T("visualization", "Vessels", "mra ct", "vascular"),
     "viz_cross_sections_generic": T("visualization", "Vessels"),
     "viz_vessel_cross_sections": T("visualization", "Vessels", "4dflow mra", "vascular"),
-    "viz_vessel_hemo": T("visualization", "4D flow", "4dflow", "vascular", suite="QVTpy"),
+    "viz_vessel_hemo": T("visualization", "4D flow", "4dflow", "vascular", suite="NeuroVasQ"),
     "viz_flowshow": T("visualization", "4D flow", "4dflow", "vascular"),
     "viz_flow_traces": T("visualization", "4D flow", "4dflow", "vascular", suite="VMTK"),
     "viz_tof_morphometrics": T("visualization", "Vessels", "mra", "vascular"),
@@ -287,7 +287,7 @@ TABLE: dict[str, ToolMeta] = {
     # Pipelines
     "pipeline_pesa_health_ctpet": T("pipelines", "Whole-body", "ct pet", "whole-body"),
     "pipeline_pesa_health_dixon": T("pipelines", "Whole-body", "dixon", "whole-body"),
-    "pipeline_qvtpy": T("pipelines", "Vascular", "4dflow mra", "vascular", suite="QVTpy"),
+    "pipeline_neurovasq": T("pipelines", "Vascular", "4dflow mra", "vascular", suite="NeuroVasQ"),
     "fsl_anat": T("pipelines", "Structural", "smri", "neuro", suite="FSL"),
     # Data
     "fastsurfer_load_subject": T("data", "Import", "smri", "neuro", suite="FastSurfer"),

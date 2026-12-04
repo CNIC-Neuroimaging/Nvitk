@@ -297,12 +297,12 @@ class HemodynamicsPlotPanel(QWidget):
         """Render the selected PITC, PWV, or Bjornfoot QC figure."""
         kind = self._plot_selector.currentData() or "pitc"
         if kind == "pitc":
-            from nvitk.pipes.qvtpy.util.hemodynamics.measure_plots import make_pitc_figure
+            from nvitk.pipes.neurovasq.util.hemodynamics.measure_plots import make_pitc_figure
 
             make_fn = make_pitc_figure
             label = "PITC: quality and pulsatility index vs distance"
         elif kind == "bjornfoot":
-            from nvitk.pipes.qvtpy.util.hemodynamics.measure_plots import make_bjornfoot_qc_figure
+            from nvitk.pipes.neurovasq.util.hemodynamics.measure_plots import make_bjornfoot_qc_figure
 
             make_fn = make_bjornfoot_qc_figure
             label = (
@@ -310,7 +310,7 @@ class HemodynamicsPlotPanel(QWidget):
                 "and waveform correlation"
             )
         else:
-            from nvitk.pipes.qvtpy.util.hemodynamics.measure_plots import make_pwv_figure
+            from nvitk.pipes.neurovasq.util.hemodynamics.measure_plots import make_pwv_figure
 
             make_fn = make_pwv_figure
             label = "PWV: XCor delay, time-to-upstroke, and weights vs distance"

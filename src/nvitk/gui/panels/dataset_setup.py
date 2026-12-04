@@ -18,10 +18,10 @@ Nothing has to be configured by hand first. A dataset keeps what it learns in it
    column names it used and is recorded there with its recipe.
 6. **Imports so far**: every recorded import, with *Re-import…* to bring a newer delivery of the
    same file in through the same recipe.
-7. **Pipeline results**: publish the qvtpy results into the dataset (hemodynamics as
+7. **Pipeline results**: publish the neurovasq results into the dataset (hemodynamics as
    ``4dflow_v1``, morphometrics as ``tof_morpho_v1``, each folder matched to its subject by any id
-   it has; :func:`nvitk.pipes.qvtpy.sync_measurements.sync_results`), and upload the eICAB / qvtpy
-   result folders to each subject's XNAT session (:func:`~nvitk.pipes.qvtpy.util.io.xnat_upload.run_xnat_upload`).
+   it has; :func:`nvitk.pipes.neurovasq.sync_measurements.sync_results`), and upload the eICAB / neurovasq
+   result folders to each subject's XNAT session (:func:`~nvitk.pipes.neurovasq.util.io.xnat_upload.run_xnat_upload`).
 8. **Delete measurements**: delete rows by conditions (``modality = asl``, a variable, a source
    file…), after a preview and with a backup of the table
    (:mod:`nvitk.gui.panels.measurement_prune`).
@@ -98,7 +98,7 @@ class XnatRefreshWorker(ThreadWorker):
             if self._pipelines:
                 from nvitk.db.xnat_pipeline_resources import sync_xnat_pipeline_resources
 
-                self.progress.emit("Indexing the pipeline results (qvtpy, eICAB…)…")
+                self.progress.emit("Indexing the pipeline results (neurovasq, eICAB…)…")
                 counts["pipeline assets"] = int(len(sync_xnat_pipeline_resources(
                     repo, conn, subjects=self._subjects or None, build_sqlite_index=False)))
             if self._rebuild_index:
@@ -250,7 +250,7 @@ class DatasetSetupPanel(QWidget):
         self._sync_password.setPlaceholderText("only if ~/.netrc has no entry (never stored)")
         form.addRow("Password", self._sync_password)
         box.add_layout(form)
-        self._sync_pipelines = QCheckBox("Also index the pipeline results (qvtpy, eICAB, 4dflows)")
+        self._sync_pipelines = QCheckBox("Also index the pipeline results (neurovasq, eICAB, 4dflows)")
         self._sync_pipelines.setChecked(True)
         self._sync_index = QCheckBox("Rebuild the query index afterwards")
         self._sync_index.setChecked(True)
@@ -611,19 +611,19 @@ class DatasetSetupPanel(QWidget):
     def _build_results(self) -> QWidget:
         box = _step("7 · Pipeline results", "pipeline", "green", "setup.results")
         box.add(hint_label(
-            "The qvtpy / eICAB results folder: one sub-folder per subject, named by its XNAT label. Publish puts "
+            "The neurovasq / eICAB results folder: one sub-folder per subject, named by its XNAT label. Publish puts "
             "the hemodynamics (4dflow_v1) and morphometrics (tof_morpho_v1) into the dataset, the one version it "
             "keeps; each folder joins its subject through any id the subject has. Upload sends the eicab/ and "
-            "qvtpy/ folders to the subject's XNAT session."))
+            "neurovasq/ folders to the subject's XNAT session."))
         form = QFormLayout()
         folder_row = QHBoxLayout()
         self._results_root = QLineEdit()
-        self._results_root.setPlaceholderText("qvtpy results folder")
+        self._results_root.setPlaceholderText("neurovasq results folder")
         try:
-            from nvitk.pipes.qvtpy.util.io.paths import layout_local
+            from nvitk.pipes.neurovasq.util.io.paths import layout_local
 
             self._results_root.setText(str(layout_local().results_root))
-        except Exception:  # noqa: BLE001 (no sge.json qvtpy block)
+        except Exception:  # noqa: BLE001 (no sge.json neurovasq block)
             pass
         browse = QPushButton("…")
         browse.clicked.connect(lambda: self._pick_dir(self._results_root))
@@ -665,9 +665,9 @@ class DatasetSetupPanel(QWidget):
         up_row = QHBoxLayout()
         self._upload_eicab = QCheckBox("eICAB")
         self._upload_eicab.setChecked(True)
-        self._upload_qvtpy = QCheckBox("QVTPy")
-        self._upload_qvtpy.setChecked(True)
-        self._upload_qvtpy.setToolTip("Only subjects whose qvtpy run is complete through stage 7")
+        self._upload_neurovasq = QCheckBox("NeuroVasQ")
+        self._upload_neurovasq.setChecked(True)
+        self._upload_neurovasq.setToolTip("Only subjects whose neurovasq run is complete through stage 7")
         self._upload_replace = QCheckBox("Delete files of earlier runs")
         self._upload_replace.setChecked(True)
         self._upload_replace.setToolTip(
@@ -678,7 +678,7 @@ class DatasetSetupPanel(QWidget):
         self._upload_dry.setToolTip("Only report what would be uploaded and deleted")
         self._upload_button = QPushButton("Upload to XNAT")
         self._upload_button.clicked.connect(self._upload_results)
-        for widget in (self._upload_eicab, self._upload_qvtpy, self._upload_replace, self._upload_dry):
+        for widget in (self._upload_eicab, self._upload_neurovasq, self._upload_replace, self._upload_dry):
             up_row.addWidget(widget)
         up_row.addStretch(1)
         up_row.addWidget(self._upload_button)
@@ -750,7 +750,7 @@ class DatasetSetupPanel(QWidget):
             return
 
         def work(say: Any) -> str:
-            from nvitk.pipes.qvtpy.sync_measurements import sync_results
+            from nvitk.pipes.neurovasq.sync_measurements import sync_results
 
             report = sync_results(root, repo=repo, subjects=subjects or None, measurements=which,
                                   replace=replace, progress=say)
@@ -767,33 +767,33 @@ class DatasetSetupPanel(QWidget):
         if not project:
             self._results_text.setText("Choose the XNAT project to upload to.")
             return
-        eicab, qvtpy = self._upload_eicab.isChecked(), self._upload_qvtpy.isChecked()
-        if not (eicab or qvtpy):
-            self._results_text.setText("Choose what to upload (eICAB, QVTPy).")
+        eicab, neurovasq = self._upload_eicab.isChecked(), self._upload_neurovasq.isChecked()
+        if not (eicab or neurovasq):
+            self._results_text.setText("Choose what to upload (eICAB, NeuroVasQ).")
             return
-        from nvitk.pipes.qvtpy.util.io.xnat_upload import eicab_dir, qvtpy_dir
+        from nvitk.pipes.neurovasq.util.io.xnat_upload import eicab_dir, neurovasq_dir
 
         folders = [p.name for p in sorted(root.iterdir())
                    if p.is_dir() and ((eicab and eicab_dir(root, p.name).is_dir())
-                                      or (qvtpy and qvtpy_dir(root, p.name).is_dir()))]
+                                      or (neurovasq and neurovasq_dir(root, p.name).is_dir()))]
         tokens = self._subject_tokens()
         if tokens:
             try:
                 from nvitk.db.repo import get_repo
-                from nvitk.pipes.qvtpy.sync_measurements import _select_folders, match_folders
+                from nvitk.pipes.neurovasq.sync_measurements import _select_folders, match_folders
 
                 repo = get_repo()
                 folders = _select_folders(repo, folders, match_folders(repo, folders), tokens)
             except Exception:  # noqa: BLE001 (no dataset: plain folder names)
                 folders = [f for f in folders if f in set(tokens)]
         if not folders:
-            self._results_text.setText(f"No eicab/ or qvtpy/ results under {root} for those subjects.")
+            self._results_text.setText(f"No eicab/ or neurovasq/ results under {root} for those subjects.")
             return
         dry, replace = self._upload_dry.isChecked(), self._upload_replace.isChecked()
         if not dry:
             answer = QMessageBox.question(
                 self, "Upload to XNAT",
-                f"Upload {' and '.join(n for n, on in (('eicab', eicab), ('qvtpy', qvtpy)) if on)} of "
+                f"Upload {' and '.join(n for n, on in (('eicab', eicab), ('neurovasq', neurovasq)) if on)} of "
                 f"{len(folders):,} subject(s) to XNAT project {project}?"
                 + ("\n\nFiles of earlier runs these folders no longer have are deleted from XNAT; "
                    "this cannot be undone." if replace else ""),
@@ -805,11 +805,11 @@ class DatasetSetupPanel(QWidget):
 
         def work(say: Any) -> str:
             from nvitk.db.xnat_config import load_xnat_profile, resolve_xnat_connection
-            from nvitk.pipes.qvtpy.util.io.xnat_upload import format_batch_upload_report, run_xnat_upload
+            from nvitk.pipes.neurovasq.util.io.xnat_upload import format_batch_upload_report, run_xnat_upload
 
             conn = resolve_xnat_connection(load_xnat_profile(None), project=project, password=password or None)
             summary = run_xnat_upload(
-                folders, output_root=root, xnat_config=conn, upload_eicab=eicab, upload_qvtpy=qvtpy,
+                folders, output_root=root, xnat_config=conn, upload_eicab=eicab, upload_neurovasq=neurovasq,
                 overwrite=True, skip_existing=False, dry_run=dry, replace=replace, progress=say,
             )
             lines = format_batch_upload_report(summary).splitlines()

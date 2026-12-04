@@ -178,7 +178,7 @@ FLOW_REGION_ID_TO_TERRITORY: dict[str, str] = {
     "rcomm": "Communicating",
     "left_communicating": "Communicating",
     "right_communicating": "Communicating",
-    # Posterior communicating arteries, as published by qvtpy (LPCOMM / RPCOMM).
+    # Posterior communicating arteries, as published by neurovasq (LPCOMM / RPCOMM).
     "lpcomm": "Communicating",
     "rpcomm": "Communicating",
     "left_pcomm": "Communicating",
@@ -201,7 +201,7 @@ FLOW_REGION_ID_TO_TERRITORY: dict[str, str] = {
     # Tree-level hemodynamics (PWV, PITC) name the carotids this way.
     "l_ica": "Internal Carotid Arteries",
     "r_ica": "Internal Carotid Arteries",
-    # qvtpy / eICAB since 2026-10-28: the A1 / M1 / P1 are the vessels measured before the split
+    # neurovasq / eICAB since 2026-10-28: the A1 / M1 / P1 are the vessels measured before the split
     # (LACA / LMCA / LPCA) and keep their territory. The A2 / M2 / P2 carry the same blood further
     # on, so averaging them with the proximal segments would mix two measurements of one supply:
     # they get territories of their own.

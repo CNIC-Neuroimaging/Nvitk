@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload qvtpy NIfTI inputs to XNAT scan-level ``NIFTI`` resources.
+"""Upload neurovasq NIfTI inputs to XNAT scan-level ``NIFTI`` resources.
 
 The script targets PESA-Brain MR sessions resolved from the TOF + 4D-flow scans
 already present on XNAT. Files are uploaded per scan resource:
@@ -31,8 +31,8 @@ from nvitk.core.logger import Logger
 from nvitk.db.xnat import _coalesce_attr, classify_scan, connect_xnat, resolve_subject_labels
 from nvitk.db.xnat_config import load_xnat_profile, resolve_xnat_connection
 from nvitk.db.xnat_upload import resolve_subject_experiment, upload_directory_to_xnat_resource
-from nvitk.pipes.qvtpy.util.io.cluster_upload import prompt_ssh_credentials
-from nvitk.pipes.qvtpy.util.io.paths import CLUSTER_HOST_ALIASES
+from nvitk.pipes.neurovasq.util.io.cluster_upload import prompt_ssh_credentials
+from nvitk.pipes.neurovasq.util.io.paths import CLUSTER_HOST_ALIASES
 
 log = Logger()
 

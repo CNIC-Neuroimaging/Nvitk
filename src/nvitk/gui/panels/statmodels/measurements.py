@@ -6,8 +6,8 @@ Description
 A model like ``att_mean ~ pi + age_c`` needs 4D-flow and ASL measurements side by side in one frame.
 Each measurement carries its *own* pipeline kind, pipeline, feature, atlas and grouping, and the
 frames are joined on ``(subject_uid, territory)``, so the groupings must be chosen to produce
-commensurate keys (qvtpy ``hemisphere`` -> ``MCA``/``ACA``/``PCA`` lines up with ASL ``territory``;
-qvtpy ``vessel`` -> ``LMCA``/``RMCA`` does not).
+commensurate keys (neurovasq ``hemisphere`` -> ``MCA``/``ACA``/``PCA`` lines up with ASL ``territory``;
+neurovasq ``vessel`` -> ``LMCA``/``RMCA`` does not).
 
 ``MeasurementForm`` is the reusable selector: the window shows one inline for the primary
 measurement, and :class:`MeasurementDialog` wraps another for adding/editing the rest. Every list
@@ -68,7 +68,7 @@ from .constants import (
     PIPELINE_KIND_ASL,
     PIPELINE_KIND_FLAIR,
     PIPELINE_KIND_ITEMS,
-    PIPELINE_KIND_QVTPY,
+    PIPELINE_KIND_NEUROVASQ,
     PIPELINE_KIND_T1,
     PIPELINE_KIND_TOF,
 )
@@ -200,7 +200,7 @@ class MeasurementForm(QWidget):
     # combo population
     def _current_kind(self) -> str:
         """The selected pipeline kind."""
-        return str(self._pipeline_kind.currentData() or PIPELINE_KIND_QVTPY)
+        return str(self._pipeline_kind.currentData() or PIPELINE_KIND_NEUROVASQ)
 
     def _current_feature(self) -> str:
         """Entered/selected feature, falling back to the first available for the kind."""
@@ -398,7 +398,7 @@ class MeasurementForm(QWidget):
         """Update the explanatory hint for the current pipeline kind/feature."""
         kind = self._current_kind()
         vid = resolve_feature_id(self._current_feature())
-        if kind == PIPELINE_KIND_QVTPY:
+        if kind == PIPELINE_KIND_NEUROVASQ:
             if is_timeseries_feature(vid):
                 self._hint.setText(
                     "Time-resolved flow: loads one column per cardiac frame — flow_tseries, "
@@ -650,7 +650,7 @@ class MeasurementsWidget(QGroupBox):
         self._list = QListWidget()
         self._list.setToolTip(
             "Measurements are joined on (subject_uid, territory). Pick groupings that produce the "
-            "same keys — e.g. qvtpy 'hemisphere' against ASL 'territory'."
+            "same keys — e.g. neurovasq 'hemisphere' against ASL 'territory'."
         )
         self._list.setMinimumHeight(60)
         self._list.itemDoubleClicked.connect(lambda *_: self._on_edit())

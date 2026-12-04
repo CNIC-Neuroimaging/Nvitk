@@ -70,7 +70,7 @@ VESSEL_PATHS: dict[str, tuple[tuple[tuple[float, float], ...], float, tuple[floa
     # The carotid siphon enters from below, turns up, and bifurcates into ACA and MCA at ~y=0.60.
     "lica": (((0.320, 0.330), (0.332, 0.470), (0.362, 0.600)), 9.0, (0.248, 0.470), "ICA"),
     "rica": (((0.680, 0.330), (0.668, 0.470), (0.638, 0.600)), 9.0, (0.752, 0.470), "ICA"),
-    # The A1 / M1 / P1 (qvtpy and eICAB labels 4-9, the whole ACA / MCA / PCA of the earlier
+    # The A1 / M1 / P1 (neurovasq and eICAB labels 4-9, the whole ACA / MCA / PCA of the earlier
     # pipelines) and the A2 / M2 / P2 beyond them are separate vessels, each its own stroke: the
     # A1 runs medially to the AComm and the A2 forward along the midline, the M1 laterally to the
     # Sylvian fissure and the M2 up it, the P1 to the PComm junction and the P2 round the midbrain.

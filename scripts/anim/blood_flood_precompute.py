@@ -1,6 +1,6 @@
 """Precompute the real ``blood_flood`` stages on a synthetic vessel phantom.
 
-The qvtpy distal-expansion animation (``blood_flood_manim.py``) must show what the
+The neurovasq distal-expansion animation (``blood_flood_manim.py``) must show what the
 algorithm does, not a hand-drawn cartoon. So this script builds a small
 synthetic 4D-flow-like CD volume containing a vessel tree, then runs the *real*
 :mod:`nvitk.segmentation.blood_flood` primitives over it stage by stage and dumps
@@ -42,7 +42,7 @@ NOISE_AMP: float = 0.05
 # Voxels drawn as the faint "CD volume" ghost in the animation.
 DISPLAY_THRESHOLD: float = 0.40
 
-# Distal-expansion parameters as qvtpy stage-4 runs them.
+# Distal-expansion parameters as neurovasq stage-4 runs them.
 FRANGI_SIGMAS: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0, 2.5)
 HYST_LOW_FACTOR: float = 3.5
 HYST_HIGH_FACTOR: float = 0.5
@@ -191,7 +191,7 @@ def build_phantom(seed: int = 7) -> dict[str, np.ndarray]:
 
 
 def _markers(phantom: dict[str, np.ndarray]) -> np.ndarray:
-    """Stage-3 proximal seeds: the short trunks that already carry a qvtpy label.
+    """Stage-3 proximal seeds: the short trunks that already carry a neurovasq label.
 
     Deliberately short: everything past them is what the distal pass must win back.
     """
@@ -284,7 +284,7 @@ def compute_stages() -> tuple[dict[str, np.ndarray], dict[str, object]]:
     cd = phantom["intensity"]
     markers = _markers(phantom)
 
-    # Foreground gate for the GMM fit, exactly as qvtpy stage-4 builds it.
+    # Foreground gate for the GMM fit, exactly as neurovasq stage-4 builds it.
     cd_pos = cd[cd > 0]
     fg_mask = cd > float(np.percentile(cd_pos, 25.0))
 

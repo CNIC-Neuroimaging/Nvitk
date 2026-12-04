@@ -6,7 +6,7 @@ This wrapper combines four dataset sync steps for PESA-Brain:
 1. XNAT subjects / sessions / scans metadata for TOF + 4D-flow scans
 2. Scan-level ``NIFTI`` resource files (phase/magnitude per 4D-flow scan + TOF)
 3. Experiment-level ``4dflows`` derivative NIfTIs
-4. Experiment-level ``eicab`` and ``qvtpy`` pipeline resources
+4. Experiment-level ``eicab`` and ``neurovasq`` pipeline resources
 """
 
 from __future__ import annotations
@@ -40,14 +40,14 @@ DEFAULT_SEQUENCES = "TOF,4DFLOW_AP,4DFLOW_RL,4DFLOW_FH"
 @click.option("--id-type", type=click.Choice(["subject", "mrid"], case_sensitive=False), default="subject", show_default=True)
 @click.option("--sequences", type=str, default=DEFAULT_SEQUENCES, show_default=True, help="XNAT scan sequences to sync.")
 @click.option("--scan-nifti-resource-label", type=str, default="NIFTI", show_default=True)
-@click.option("--pipeline-resources", type=str, default="eicab,qvtpy", show_default=True)
+@click.option("--pipeline-resources", type=str, default="eicab,neurovasq", show_default=True)
 @click.option("--fourdflows-resource-label", type=str, default="4dflows", show_default=True)
 @click.option("--download-4dflows", is_flag=True, help="Download experiment-level 4dflows resources while indexing.")
 @click.option("--fourdflows-download-root", type=click.Path(path_type=Path), default=None, help="Local root for downloaded 4dflows files.")
 @click.option("--download-scan-niftis", is_flag=True, help="Download scan-level NIfTI resources while indexing.")
 @click.option("--scan-nifti-download-root", type=click.Path(path_type=Path), default=None, help="Local root for downloaded scan NIfTI files.")
-@click.option("--download-pipeline-resources", is_flag=True, help="Download experiment-level qvtpy/eICAB bundles while indexing.")
-@click.option("--pipeline-download-root", type=click.Path(path_type=Path), default=None, help="Local root for downloaded qvtpy/eICAB resources.")
+@click.option("--download-pipeline-resources", is_flag=True, help="Download experiment-level neurovasq/eICAB bundles while indexing.")
+@click.option("--pipeline-download-root", type=click.Path(path_type=Path), default=None, help="Local root for downloaded neurovasq/eICAB resources.")
 @click.option("--overwrite-downloads", is_flag=True, help="Replace existing local download directories.")
 @click.option("--build-sqlite-index", is_flag=True, default=True, help="Rebuild the SQLite cache after all sync steps.")
 def main(

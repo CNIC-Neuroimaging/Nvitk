@@ -9,7 +9,7 @@ from qtpy.QtWidgets import QComboBox, QLabel, QVBoxLayout, QWidget
 from nvitk.gui.viz.cross_section_panel import DOCK_OBJECT_NAME as XS_DOCK_OBJECT_NAME
 from nvitk.gui.viz.hemo_plot_panel import DOCK_OBJECT_NAME as HEMO_DOCK_OBJECT_NAME
 from nvitk.gui.viz.left_dock import attach_left_inspection_dock
-from nvitk.pipes.qvtpy.common.db_publish import QVTPY_PIPELINE_ID
+from nvitk.pipes.neurovasq.common.db_publish import NEUROVASQ_PIPELINE_ID
 from nvitk.stats.violin_hemodynamics import (
     METRICS,
     PITC_PWV_SPECS,
@@ -73,7 +73,7 @@ class CohortViolinPanel(QWidget):
         *,
         highlight_subject: str,
         long_df: Any | None = None,
-        pipeline_id: str = QVTPY_PIPELINE_ID,
+        pipeline_id: str = NEUROVASQ_PIPELINE_ID,
         outlier_rem: bool = True,
     ) -> None:
         """Load cohort measurements and render the current metric."""
@@ -168,7 +168,7 @@ def show_cohort_violin(
     viewer: Any,
     *,
     highlight_subject: str,
-    pipeline_id: str = QVTPY_PIPELINE_ID,
+    pipeline_id: str = NEUROVASQ_PIPELINE_ID,
     outlier_rem: bool = True,
 ) -> CohortViolinPanel:
     """Create and show the cohort violin dock for the selected QC subject."""

@@ -11,7 +11,7 @@ from nvitk.core.array import to_numpy
 from nvitk.core.backend import using
 from nvitk.morphology.components import label_connected
 from nvitk.morphology.polyline_graph import detect_junctions_from_centerline
-from nvitk.pipes.qvtpy.util.centerline.venous_flexion import rasterize_polylines_to_volume, split_polyline_at_indices
+from nvitk.pipes.neurovasq.util.centerline.venous_flexion import rasterize_polylines_to_volume, split_polyline_at_indices
 
 JUNCTION_POINTS_LAYER = "Skeleton junctions"
 JUNCTION_META_KEY = "nvitk_junction_source"
@@ -179,7 +179,7 @@ def split_label_at_junctions(
     Split *source_label_id* into new labels at junctions along *centerline_polyline*.
 
     Junction voxels are removed from the source label; each branch between cuts is
-    rasterized with a new label id (qvtpy-style branch split).
+    rasterized with a new label id (neurovasq-style branch split).
     """
     vol = to_numpy(label_volume).astype(np.int32, copy=True)
     cut_idx = _nearest_polyline_indices(centerline_polyline, junction_coords)
@@ -309,7 +309,7 @@ def centerline_mask_to_polylines(
         every edge with at least 2 points.
     """
     from nvitk.morphology.centerline import compute_connected_centerline_tree
-    from nvitk.pipes.qvtpy.util.centerline.centerline_io import smooth_centerline_polyline
+    from nvitk.pipes.neurovasq.util.centerline.centerline_io import smooth_centerline_polyline
 
     arr = to_numpy(centerline)
     if arr.ndim != 3:

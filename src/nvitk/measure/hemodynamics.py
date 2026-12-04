@@ -950,7 +950,7 @@ SEGMENT_CV_TOL: float = 0.25
 
 def _vessel_band_key(vessel_name: str) -> str:
     """
-    Reduce a qvtpy vessel label to the key its literature band is stored under.
+    Reduce a neurovasq vessel label to the key its literature band is stored under.
 
     Side prefixes carry no physiology here -- the bands are reported right/left averaged --
     so ``LICA``, ``Right_ICA`` and ``ICA`` share one band. Distal segments keep their own.
@@ -959,7 +959,7 @@ def _vessel_band_key(vessel_name: str) -> str:
     if not raw:
         return ""
     token = raw.upper().replace("-", "_").replace(" ", "_")
-    # qvtpy's split labels (2026-10-28): A1 / M1 / P1 are the ACA / MCA / PCA, A2 / M2 their distal
+    # neurovasq's split labels (2026-10-28): A1 / M1 / P1 are the ACA / MCA / PCA, A2 / M2 their distal
     # segments, P2 is the PCA band too.
     split = re.match(r"^([LR]?)(ACA|MCA|PCA)_(?:A|M|P)([12])$", token)
     if split:
@@ -992,7 +992,7 @@ def flow_plausibility_score(mean_flow_ml_min: float, vessel_name: str) -> float:
 
     1.0 anywhere inside the vessel's soft band, decaying linearly to 0.0 one band
     half-width outside either edge -- which puts the zero point at the hard implausibility
-    cap (2x the soft band) used elsewhere in the qvtpy flow-cap convention.
+    cap (2x the soft band) used elsewhere in the neurovasq flow-cap convention.
 
     Returns ``NaN`` for a vessel with no meaningful band (the communicating arteries, and
     anything unrecognised), so callers skip rather than silently pass or fail it.

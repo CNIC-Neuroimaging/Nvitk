@@ -938,7 +938,7 @@ class AnalysisFrameView(QWidget):
             action.setToolTip(
                 preset.description if state == "ready"
                 else f"Needs {', '.join(preset.requires)}, which this dataset does not carry. "
-                     f"Run the qvtpy stage 9 (autoqc) to publish the QC metrics, then reload."
+                     f"Run the neurovasq stage 9 (autoqc) to publish the QC metrics, then reload."
             )
         qc_menu.setEnabled(bool(presets))
         menu.addSeparator()

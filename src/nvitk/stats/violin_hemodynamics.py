@@ -1,4 +1,4 @@
-"""Cohort violin + strip hemodynamics plots from qvtpy ``image_measurements``.
+"""Cohort violin + strip hemodynamics plots from neurovasq ``image_measurements``.
 
 Shared by the CLI script ``scripts/pesa_brain/plotter/violin_hemodynamics.py``
 and the QC GUI cohort-violin dock.
@@ -17,16 +17,16 @@ from matplotlib.figure import Figure
 from nvitk.core.logger import Logger
 from nvitk.db.xnat import parse_subject_tokens
 from nvitk.db.xnat_projects import resolve_xnat_project_cohort_token
-from nvitk.pipes.qvtpy.common.db_publish import (
-    QVTPY_PIPELINE_ALIASES,
-    QVTPY_PIPELINE_ID,
+from nvitk.pipes.neurovasq.common.db_publish import (
+    NEUROVASQ_PIPELINE_ALIASES,
+    NEUROVASQ_PIPELINE_ID,
     resolve_repo,
 )
-from nvitk.pipes.qvtpy.stage0_download import load_subjects
+from nvitk.pipes.neurovasq.stage0_download import load_subjects
 
 log = Logger()
 
-# Display order for LOC-level metrics (existing qvtpy vessels only; no C1/C3 split).
+# Display order for LOC-level metrics (existing neurovasq vessels only; no C1/C3 split).
 VESSEL_SPECS: list[tuple[str, str, str]] = [
     # (display_label, db_region_id, territory_group)
     ("TCBF", "TCBF", "TCBF & ICAs"),
@@ -133,10 +133,10 @@ _METRICS = METRICS
 
 
 def resolve_pipeline_id(pipeline_version: str) -> str:
-    """Resolve a pipeline-version token (or a known qvtpy alias) to the canonical qvtpy pipeline id."""
+    """Resolve a pipeline-version token (or a known neurovasq alias) to the canonical neurovasq pipeline id."""
     token = str(pipeline_version or "").strip()
-    if not token or token.lower() in {a.lower() for a in QVTPY_PIPELINE_ALIASES}:
-        return QVTPY_PIPELINE_ID
+    if not token or token.lower() in {a.lower() for a in NEUROVASQ_PIPELINE_ALIASES}:
+        return NEUROVASQ_PIPELINE_ID
     return token
 
 
@@ -235,9 +235,9 @@ def prepare_plot_frame(
     region_to_group = {db: grp for _d, db, grp in specs}
     order = [disp for disp, _db, _g in specs]
 
-    from nvitk.pipes.qvtpy.labels import qvtpy_legacy_vessel_name
+    from nvitk.pipes.neurovasq.labels import neurovasq_legacy_vessel_name
 
-    sub["region_id"] = sub["region_id"].astype(str).map(qvtpy_legacy_vessel_name)  # LMCA_M1 -> LMCA
+    sub["region_id"] = sub["region_id"].astype(str).map(neurovasq_legacy_vessel_name)  # LMCA_M1 -> LMCA
     sub = sub[sub["region_id"].isin(region_to_display)].copy()
     if sub.empty:
         return pd.DataFrame(columns=["subject_uid", "vessel", "group", "value"])

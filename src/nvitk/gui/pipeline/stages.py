@@ -72,9 +72,9 @@ def _exclude_setup_stages(
     return tuple(s for s in specs if s.id not in skip)
 
 
-def _qvtpy_stages() -> tuple[PipelineStageSpec, ...]:
-    """Build the GUI stage list for the QVTpy pipeline (excluding download/convert setup stages)."""
-    from nvitk.pipes.qvtpy.stages import DEFAULT_STAGES, STAGE_LABELS, STAGES_ORDERED
+def _neurovasq_stages() -> tuple[PipelineStageSpec, ...]:
+    """Build the GUI stage list for the NeuroVasQ pipeline (excluding download/convert setup stages)."""
+    from nvitk.pipes.neurovasq.stages import DEFAULT_STAGES, STAGE_LABELS, STAGES_ORDERED
 
     return _exclude_setup_stages(
         tuple(
@@ -229,10 +229,10 @@ PIPELINE_STAGE_DEFS: dict[str, PipelineStageDef] = {
         "PESA-Health DIXON",
         _pesa_dixon_stages(),
     ),
-    "nvitk-qvtpy": PipelineStageDef(
-        "nvitk-qvtpy",
-        "QVTPy (4DFlows)",
-        _qvtpy_stages(),
+    "nvitk-neurovasq": PipelineStageDef(
+        "nvitk-neurovasq",
+        "NeuroVasQ (4DFlows)",
+        _neurovasq_stages(),
     ),
 }
 

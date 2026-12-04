@@ -15,7 +15,7 @@ import pandas as pd
 from nvitk.core.logger import Logger
 from nvitk.db.repo import _visit_label
 from nvitk.measure.morpho.export_utils.report import REPORT_FEATURES, REPORT_LESION_COLUMNS
-from nvitk.pipes.qvtpy.common.morpho_db_publish import _SCALAR_VARS as _MORPHO_SCALAR_VARS
+from nvitk.pipes.neurovasq.common.morpho_db_publish import _SCALAR_VARS as _MORPHO_SCALAR_VARS
 
 log = Logger()
 
@@ -27,10 +27,10 @@ GroupingMode = Literal[
     "territory",
 ]
 
-PipelineKind = Literal["qvtpy", "asl", "t1", "flair", "tof"]
+PipelineKind = Literal["neurovasq", "asl", "t1", "flair", "tof"]
 
 KIND_MODALITY: dict[str, str] = {
-    "qvtpy": "4dflow",
+    "neurovasq": "4dflow",
     "asl": "asl",
     "t1": "t1",
     "flair": "flair",
@@ -38,7 +38,7 @@ KIND_MODALITY: dict[str, str] = {
 }
 
 # Vessel-wise LOC hemodynamics (per vessel; ``damping_index`` per branch, e.g. ``LMCA_M2-a``).
-QVTPY_VESSEL_FEATURES: tuple[str, ...] = (
+NEUROVASQ_VESSEL_FEATURES: tuple[str, ...] = (
     "flow_mean", "pi", "ri", "velocity_mean", "cross_section_area", "damping_index", "psf",
     "flow_tseries",
 )
@@ -53,7 +53,7 @@ def is_timeseries_feature(variable_id: str) -> bool:
     """Whether *variable_id* is stored per cardiac frame (see :data:`TIMESERIES_FEATURES`)."""
     return resolve_feature_id(variable_id) in TIMESERIES_FEATURES
 # Tree-level hemodynamics (per arterial root: L_ICA / R_ICA / Basilar).
-QVTPY_TREE_FEATURES: tuple[str, ...] = (
+NEUROVASQ_TREE_FEATURES: tuple[str, ...] = (
     "pwv",
     "pwv_fielding_xcor",
     "pitc_slope",
@@ -148,10 +148,10 @@ def resolve_feature_id(feature: str) -> str:
 
 
 def features_for_kind(kind: str) -> list[str]:
-    """List the available feature ``variable_id``s for a pipeline kind (qvtpy/asl/t1/flair/tof)."""
+    """List the available feature ``variable_id``s for a pipeline kind (neurovasq/asl/t1/flair/tof)."""
     kind = str(kind).strip().lower()
-    if kind == "qvtpy":
-        return [*QVTPY_VESSEL_FEATURES, *QVTPY_TREE_FEATURES]
+    if kind == "neurovasq":
+        return [*NEUROVASQ_VESSEL_FEATURES, *NEUROVASQ_TREE_FEATURES]
     if kind == "asl":
         return list(ASL_FEATURES)
     if kind == "t1":
@@ -164,7 +164,7 @@ def features_for_kind(kind: str) -> list[str]:
 
 
 def kind_for_modality(modality: str) -> str:
-    """The pipeline kind of an ``image_measurements`` *modality* (``4dflow`` → ``qvtpy``); a
+    """The pipeline kind of an ``image_measurements`` *modality* (``4dflow`` → ``neurovasq``); a
     modality without a kind of its own is its own kind."""
     mod = str(modality).strip().lower()
     return next((k for k, m in KIND_MODALITY.items() if m == mod), mod)
@@ -259,8 +259,8 @@ def feature_family(kind: str, variable_id: str) -> str:
     """Return ``vessel`` / ``tree`` / ``region`` for grouping UI defaults."""
     vid = resolve_feature_id(variable_id)
     kind = str(kind).strip().lower()
-    if kind == "qvtpy":
-        if vid in QVTPY_TREE_FEATURES:
+    if kind == "neurovasq":
+        if vid in NEUROVASQ_TREE_FEATURES:
             return "tree"
         return "vessel"
     if kind in {"asl", "t1", "flair"}:
@@ -276,13 +276,13 @@ def grouping_choices_for(kind: str, variable_id: str) -> list[tuple[str, str]]:
     kind = str(kind).strip().lower()
     # ``territory`` is offered on every vessel-level modality because it is the only grouping whose
     # keys are shared with ASL: it is what makes a joint 4D-flow + perfusion frame possible.
-    if kind == "qvtpy" and family == "tree":
+    if kind == "neurovasq" and family == "tree":
         return [
             ("By tree (LICA / RICA / Basilar)", "tree"),
             ("By hemisphere (avg L/R ICA; Basilar kept)", "hemisphere"),
             ("Vascular territory (shared with ASL)", "territory"),
         ]
-    if kind == "qvtpy" and family == "vessel":
+    if kind == "neurovasq" and family == "vessel":
         return [
             ("Vessel-wise (region_id)", "vessel"),
             ("By hemisphere (avg L/R pairs)", "hemisphere"),
@@ -366,10 +366,10 @@ def region_to_hemisphere_pair_key(region_id: str) -> str:
     in separator or case land on the same key. That is what lets a 4D-flow measurement grouped by
     hemisphere join an ASL one on ``(subject_uid, territory)``.
     """
-    from nvitk.pipes.qvtpy.labels import qvtpy_legacy_vessel_name, qvtpy_vessel_of_branch
+    from nvitk.pipes.neurovasq.labels import neurovasq_legacy_vessel_name, neurovasq_vessel_of_branch
 
     # LMCA_M2-a -> LMCA_M2 (a branch pairs with nothing on the other side), LMCA_M1 -> LMCA.
-    raw = qvtpy_legacy_vessel_name(qvtpy_vessel_of_branch(str(region_id).strip()))
+    raw = neurovasq_legacy_vessel_name(neurovasq_vessel_of_branch(str(region_id).strip()))
     if not raw:
         return raw
     su = raw.upper().replace("-", "_")
@@ -479,14 +479,14 @@ def assign_group_key(
     region_id: str,
     *,
     grouping: str,
-    kind: str = "qvtpy",
+    kind: str = "neurovasq",
     variable_id: str = "flow_mean",
 ) -> str:
     """Map a published ``region_id`` to the analysis ``group_key``."""
     rid = str(region_id).strip()
     grouping = str(grouping).strip().lower()
-    if grouping == "tree" and str(kind).strip().lower() == "qvtpy":
-        # qvtpy names its trees after the root (L_ICA / R_ICA / Basilar), but every per-vessel
+    if grouping == "tree" and str(kind).strip().lower() == "neurovasq":
+        # neurovasq names its trees after the root (L_ICA / R_ICA / Basilar), but every per-vessel
         # 4D-flow measurement spells the same arteries LICA / RICA. Keying the trees the vessel way
         # lets a tree metric (pwv_fielding_xcor) share a row with a vessel one (pi, pwv) after a
         # melt instead of landing on a region of its own.
@@ -511,7 +511,7 @@ def assign_group_key(
             asl_region_id_to_territory,
         )
 
-        from nvitk.pipes.qvtpy.labels import qvtpy_vessel_of_branch
+        from nvitk.pipes.neurovasq.labels import neurovasq_vessel_of_branch
 
         kind = str(kind).strip().lower()
         if kind == "asl":
@@ -520,7 +520,7 @@ def assign_group_key(
             return (asl_region_id_to_territory(rid)
                     or asl_region_id_to_territory(_ASL_SMOOTHING_SUFFIX_RE.sub("", rid) + "_8")
                     or "Unmapped")
-        vessel = qvtpy_vessel_of_branch(rid)  # a branch (LMCA_M2-a) lies in its vessel's territory
+        vessel = neurovasq_vessel_of_branch(rid)  # a branch (LMCA_M2-a) lies in its vessel's territory
         return REGION_TO_TERRITORY_FLOW.get(vessel) or REGION_TO_TERRITORY_FLOW.get(
             vessel.lower(), "Unmapped"
         )
@@ -611,7 +611,7 @@ def subject_image_annotation_entries(repo: Any) -> list[dict[str, Any]]:
     Image variables holding **one value per subject** rather than one per vessel.
 
     These are the manual QC annotations (``cow_config`` / ``venous_config``, see
-    :mod:`nvitk.db.qvtpy_anatomy`), which describe the subject's anatomy as a whole and so carry no
+    :mod:`nvitk.db.neurovasq_anatomy`), which describe the subject's anatomy as a whole and so carry no
     ``region_id``. They cannot be measurements in an analysis frame (there is no region to join on),
     but they are exactly what a model wants as a subject-level factor, so they are offered
     alongside the clinical covariates.
@@ -620,7 +620,7 @@ def subject_image_annotation_entries(repo: Any) -> list[dict[str, Any]]:
     a dataset whose catalog was written by an older run may carry the rows without the flag.
     """
     try:
-        from nvitk.db.qvtpy_anatomy import ANATOMY_CONFIG_VARIABLES
+        from nvitk.db.neurovasq_anatomy import ANATOMY_CONFIG_VARIABLES
     except Exception:  # pragma: no cover - stats must import without the db extras
         ANATOMY_CONFIG_VARIABLES = {}  # type: ignore[assignment]
 
@@ -740,7 +740,7 @@ COMPOSITE_DEFINITIONS: dict[str, dict[str, Any]] = {
             ("basilar", "basi", "ba"),
         ),
         "agg": "sum",
-        "kinds": ("qvtpy",),
+        "kinds": ("neurovasq",),
         "features": ("flow_mean",),
     },
 }
@@ -915,7 +915,7 @@ def build_feature_territory_frame(
 
     Parameters
     ----------
-    pipeline_kind : {"qvtpy", "asl", "t1", "flair", "tof"}
+    pipeline_kind : {"neurovasq", "asl", "t1", "flair", "tof"}
         Selects the imaging modality via :data:`KIND_MODALITY`.
     pipeline : str
         Pipeline id, or one of ``latest``/``default``/``current``/``last`` for the catalog default.
@@ -1406,7 +1406,7 @@ class MeasurementSpec:
 
     A spec is self-contained: it names its own pipeline kind, pipeline, feature, atlas and grouping,
     so measurements from different modalities can be combined as long as their *grouping* produces
-    commensurate ``territory`` keys (e.g. qvtpy ``hemisphere`` -> ``MCA``/``ACA``/``PCA`` against ASL
+    commensurate ``territory`` keys (e.g. neurovasq ``hemisphere`` -> ``MCA``/``ACA``/``PCA`` against ASL
     ``territory`` -> the same vascular-territory labels).
 
     Parameters
@@ -1417,7 +1417,7 @@ class MeasurementSpec:
         non-identifier alias would silently diverge between the analysis frame and the model frame.
     """
 
-    pipeline_kind: str = "qvtpy"
+    pipeline_kind: str = "neurovasq"
     pipeline: str = "latest"
     feature: str = "flow_mean"
     grouping: str = "vessel"
@@ -1435,7 +1435,7 @@ class MeasurementSpec:
         return str(self.alias or resolve_feature_id(self.feature))
 
     def label(self) -> str:
-        """One-line description for list widgets, e.g. ``"qvtpy · latest · pi · hemisphere -> pi"``."""
+        """One-line description for list widgets, e.g. ``"neurovasq · latest · pi · hemisphere -> pi"``."""
         parts = [self.pipeline_kind, self.pipeline, self.feature, self.grouping]
         if self.atlas:
             parts.append(self.atlas)
@@ -1465,7 +1465,7 @@ class MeasurementSpec:
     def from_dict(cls, data: Mapping[str, Any]) -> "MeasurementSpec":
         """Rebuild from :meth:`to_dict` output, tolerating missing keys."""
         return cls(
-            pipeline_kind=str(data.get("pipeline_kind") or "qvtpy"),
+            pipeline_kind=str(data.get("pipeline_kind") or "neurovasq"),
             pipeline=str(data.get("pipeline") or "latest"),
             feature=str(data.get("feature") or "flow_mean"),
             grouping=str(data.get("grouping") or "vessel"),
@@ -1815,7 +1815,7 @@ def _suggest_compatible_groupings(
 
     Rather than guessing, this replays :func:`assign_group_key` over both measurements' real region
     ids for every grouping the UI offers, and reports the pairing with the largest key overlap. That
-    matters because the intuitive advice is often wrong: qvtpy ``hemisphere`` yields ``MCA``/``ACA``
+    matters because the intuitive advice is often wrong: neurovasq ``hemisphere`` yields ``MCA``/``ACA``
     while ASL ``territory`` yields ``Anterior Circulation``, only ``territory`` on *both* sides
     lines up.
     """
@@ -1853,7 +1853,7 @@ def _coerce_specs(measurements: Sequence[MeasurementSpec | Mapping[str, Any]]) -
 
 
 
-#: Per-vessel QC variables the qvtpy stage 9 publishes into ``image_measurements``.
+#: Per-vessel QC variables the neurovasq stage 9 publishes into ``image_measurements``.
 QC_VESSEL_VARIABLES: tuple[str, ...] = (
     "qc_flow_plausible", "qc_hypoplastic", "qc_conservation", "qc_score", "qc_flag",
 )
@@ -1902,7 +1902,7 @@ def attach_vessel_qc(
     if qc.empty or not {"subject_uid", "region_id", "value_num"} <= set(qc.columns):
         return wide, []
 
-    kind = str(getattr(spec, "pipeline_kind", "qvtpy") or "qvtpy")
+    kind = str(getattr(spec, "pipeline_kind", "neurovasq") or "neurovasq")
     grouping = str(getattr(spec, "grouping", "vessel") or "vessel")
     keys = qc["region_id"].astype(str).map(
         lambda r: assign_group_key(r, grouping=grouping, kind=kind)
@@ -2192,8 +2192,8 @@ __all__ = [
     "FEATURE_ALIASES",
     "FLAIR_FEATURES",
     "KIND_MODALITY",
-    "QVTPY_TREE_FEATURES",
-    "QVTPY_VESSEL_FEATURES",
+    "NEUROVASQ_TREE_FEATURES",
+    "NEUROVASQ_VESSEL_FEATURES",
     "T1_FEATURES",
     "TOF_FEATURES",
     "MeasurementSpec",

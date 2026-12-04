@@ -62,7 +62,7 @@ MODE_PREPARED = "prepared"
 
 #: Measurement families the design frame can be built from, and a sensible feature for each.
 PIPELINE_KINDS: tuple[tuple[str, str, str], ...] = (
-    ("qvtpy", "flow_mean", "vessel"),
+    ("neurovasq", "flow_mean", "vessel"),
     ("asl", "mean_cbf", "territory"),
     ("t1", "t1_gray_volume", "region"),
     ("flair", "wmh_volume", "region"),
@@ -647,7 +647,7 @@ class VoxelwisePanel(QDialog):
                 "include": self._include.text().strip(),
                 "exclude_csv": self._exclude_csv.text().strip(),
                 "cohort": self._cohort.currentData(),
-                "pipeline_kind": str(self._pipeline_kind.currentData() or "qvtpy"),
+                "pipeline_kind": str(self._pipeline_kind.currentData() or "neurovasq"),
                 "feature": self._feature.text().strip() or "flow_mean",
                 "grouping": self._grouping.text().strip() or "vessel",
                 "covariates": self.selected_evs(),
@@ -714,7 +714,7 @@ class VoxelwisePanel(QDialog):
             "--image-dir", image_dir,
             "--include", self._include.text().strip() or "*",
             "--cohort", cohort,
-            "--pipeline-kind", str(self._pipeline_kind.currentData() or "qvtpy"),
+            "--pipeline-kind", str(self._pipeline_kind.currentData() or "neurovasq"),
             "--feature", self._feature.text().strip() or "flow_mean",
             "--grouping", self._grouping.text().strip() or "vessel",
             "-o", out_dir,

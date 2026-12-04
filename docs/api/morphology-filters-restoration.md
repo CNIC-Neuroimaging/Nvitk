@@ -32,7 +32,7 @@ nvitk-morph siphon-correct --tof TOF.nii.gz -i eicab_cw.nii.gz -o eicab_cw_sipho
 | Method | How | Default for |
 |---|---|---|
 | `vmtk` | VMTK Voronoi centerlines on the mask's surface, seeded at the skeleton end points (needs {doc}`vmtk`); `vmtk_coverage="full"` (default) traces every branch, loop and separate piece, `"tree"` one run from the widest end | GUI tools, TOF morphometrics |
-| `native` | scikit-image 3D thinning; networks are re-centred on the lumen | library calls, so the validated 4D-flow qvtpy stages keep their outputs |
+| `native` | scikit-image 3D thinning; networks are re-centred on the lumen | library calls, so the validated 4D-flow neurovasq stages keep their outputs |
 | `raycast` | EXPIGEO ray probing of the surface (Layachi et al., MICCAI 2026) | nothing: experimental, opt-in |
 
 ```{code-block} python

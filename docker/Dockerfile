@@ -15,7 +15,7 @@ ARG INSTALL_FSL=1
 
 LABEL org.opencontainers.image.source="https://github.com/ignacio-ms/Nvitk" \
         org.opencontainers.image.version="1.0.0" \
-        org.opencontainers.image.description="NvITK 1.0.0 | QVTPy"
+        org.opencontainers.image.description="NvITK 1.0.0 | NeuroVasQ"
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \

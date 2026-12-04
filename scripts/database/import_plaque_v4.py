@@ -296,7 +296,7 @@ def publish_plaque(
 )
 def main(source: Path, sheet: str | int, dataset: Path | None, source_batch_id: str, write: bool) -> None:
     """Import visit-4 plaque volumes into clinical_measurements."""
-    from nvitk.pipes.qvtpy.stage9_autoqc import _open_repo
+    from nvitk.pipes.neurovasq.stage9_autoqc import _open_repo
 
     try:
         repo = _open_repo(dataset)

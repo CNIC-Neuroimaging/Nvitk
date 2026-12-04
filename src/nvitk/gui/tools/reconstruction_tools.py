@@ -1,6 +1,6 @@
 """Reconstruction tools of the Tools panel: corrections applied to reconstructed images.
 
-*Background phase correction* is the spatial polynomial background qvtpy takes
+*Background phase correction* is the spatial polynomial background neurovasq takes
 off the 4D-flow complex difference
 (:func:`nvitk.io.conversors._phase2volume_bg.subtract_polynomial_background`),
 run on the active layer: a 3D image, or a 3D+t series frame by frame (or with

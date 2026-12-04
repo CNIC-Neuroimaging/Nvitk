@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Violin + scatter hemodynamics plots from qvtpy ``image_measurements``.
+"""Violin + scatter hemodynamics plots from neurovasq ``image_measurements``.
 
 Thin CLI wrapper around :mod:`nvitk.stats.violin_hemodynamics`.
 
@@ -21,7 +21,7 @@ from pathlib import Path
 import click
 
 from nvitk.core.logger import Logger
-from nvitk.pipes.qvtpy.common.db_publish import QVTPY_PIPELINE_ID
+from nvitk.pipes.neurovasq.common.db_publish import NEUROVASQ_PIPELINE_ID
 from nvitk.stats.violin_hemodynamics import (
     METRICS,
     PITC_PWV_SPECS,
@@ -45,11 +45,11 @@ log = Logger()
 )
 @click.option(
     "--pipeline-version",
-    default=QVTPY_PIPELINE_ID,
+    default=NEUROVASQ_PIPELINE_ID,
     show_default=True,
     help=(
-        "image_measurements pipeline_id (or alias: qvtpy / latest / v3). "
-        f"Default is the current qvtpy id ({QVTPY_PIPELINE_ID})."
+        "image_measurements pipeline_id (or alias: neurovasq / latest / v3). "
+        f"Default is the current neurovasq id ({NEUROVASQ_PIPELINE_ID})."
     ),
 )
 @click.option(
@@ -111,7 +111,7 @@ def main(
     low_val_thresh: float,
     highlight_subject: str | None,
 ) -> None:
-    """Create territory-grouped violin plots for qvtpy hemodynamics."""
+    """Create territory-grouped violin plots for neurovasq hemodynamics."""
     out_dir = Path(output_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     pipeline_id = resolve_pipeline_id(pipeline_version)

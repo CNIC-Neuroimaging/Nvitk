@@ -31,7 +31,7 @@ from nvitk.gui.core.thread_worker import ThreadWorker
 from nvitk.core.logger import Logger
 from nvitk.db.pipeline_assets import (
     XNAT_RESOURCE_EICAB,
-    XNAT_RESOURCE_QVTPY,
+    XNAT_RESOURCE_NEUROVASQ,
     resource_label_to_asset_slot,
 )
 from nvitk.db.repo import DataRepo, get_repo_from_settings
@@ -43,15 +43,15 @@ from nvitk.gui.viz.qc_loader import (
     download_pipeline_resource_for_qc,
     load_eicab_morphometrics,
     load_eicab_qc_layers,
-    load_qvtpy_qc_layers,
+    load_neurovasq_qc_layers,
 )
-from nvitk.db.qvtpy_qc import subject_qc_status_summary
+from nvitk.db.neurovasq_qc import subject_qc_status_summary
 from nvitk.gui.viz.qc_review_panel import show_qc_measurements
-from nvitk.pipes.qvtpy import config as qvt_cfg
+from nvitk.pipes.neurovasq import config as qvt_cfg
 
 log = Logger()
 
-PIPELINE_QVTPY = "qvtpy"
+PIPELINE_NEUROVASQ = "neurovasq"
 PIPELINE_EICAB = "eicab"
 
 SOURCE_XNAT = 0
@@ -95,8 +95,8 @@ class _QcLoadWorker(ThreadWorker):
         with the collected roots or ``failed`` on error."""
         try:
             resource = (
-                XNAT_RESOURCE_QVTPY
-                if self._pipeline == PIPELINE_QVTPY
+                XNAT_RESOURCE_NEUROVASQ
+                if self._pipeline == PIPELINE_NEUROVASQ
                 else XNAT_RESOURCE_EICAB
             )
             roots: list[Path] = []
@@ -122,9 +122,9 @@ class _QcLoadWorker(ThreadWorker):
                 )
                 roots.append(primary)
 
-            # Also fetch companion resources useful for phases / CD / TOF, and for eICAB the qvtpy
+            # Also fetch companion resources useful for phases / CD / TOF, and for eICAB the neurovasq
             # resource, which holds its stage-7 morphometrics (results tables, lesions).
-            companions = ("4dflows",) if self._pipeline == PIPELINE_QVTPY else ("4dflows", XNAT_RESOURCE_QVTPY)
+            companions = ("4dflows",) if self._pipeline == PIPELINE_NEUROVASQ else ("4dflows", XNAT_RESOURCE_NEUROVASQ)
             for label in companions:
                 try:
                     self.progress.emit(f"Downloading companion {label}…")
@@ -171,7 +171,7 @@ class _QcLoadWorker(ThreadWorker):
 
 
 def _default_local_roots() -> tuple[Path, Path]:
-    """NIfTI + results defaults from qvtpy local config."""
+    """NIfTI + results defaults from neurovasq local config."""
     nifti = Path(getattr(qvt_cfg, "LOCAL_DEFAULT_NIFTI_ROOT", Path.home()))
     results = Path(getattr(qvt_cfg, "LOCAL_DEFAULT_RESULTS_ROOT", Path.home()))
     return nifti, results
@@ -189,16 +189,16 @@ def _list_subject_dirs(root: Path, prefix: str = "PESA") -> list[str]:
 
 
 def _subject_has_pipeline_results(results_root: Path, subject: str, pipeline: str) -> bool:
-    """True if *subject* has *pipeline* (qvtpy or eicab) output under *results_root*, recognizing
+    """True if *subject* has *pipeline* (neurovasq or eicab) output under *results_root*, recognizing
     bundled, unpacked-stage, and flat-export layouts."""
     subj = results_root / subject
     if not subj.is_dir():
         return False
-    bundle = subj / ("qvtpy" if pipeline == PIPELINE_QVTPY else "eicab")
+    bundle = subj / ("neurovasq" if pipeline == PIPELINE_NEUROVASQ else "eicab")
     if bundle.is_dir():
         return True
     # Unpacked resource or flat stage folders under the subject.
-    if pipeline == PIPELINE_QVTPY:
+    if pipeline == PIPELINE_NEUROVASQ:
         return any(
             (subj / name).is_dir()
             for name in (
@@ -217,7 +217,7 @@ def _subject_has_pipeline_results(results_root: Path, subject: str, pipeline: st
 
 
 class QcPanel(QWidget):
-    """Right-tab QC browser for qvtpy / eicab subjects (XNAT or local roots)."""
+    """Right-tab QC browser for neurovasq / eicab subjects (XNAT or local roots)."""
 
     def __init__(
         self,
@@ -233,7 +233,7 @@ class QcPanel(QWidget):
         """Build the source/pipeline pickers, XNAT/local stacked pages, subject list, and Load button.
 
         *embedded* (the QC hub, :mod:`nvitk.gui.panels.qc_hub`): the pipeline is chosen by the
-        hub (:meth:`set_pipeline`), and the QVTPy / eICAB reviews go to the hub's *review_panel*
+        hub (:meth:`set_pipeline`), and the NeuroVasQ / eICAB reviews go to the hub's *review_panel*
         (a :class:`~nvitk.gui.viz.qc_review_panel.QcMeasurementsPanel`) and *tof_review* (a
         :class:`~nvitk.gui.viz.tof_qc_review.TofReviewPanel`) rather than to a dock of their own.
         """
@@ -279,7 +279,7 @@ class QcPanel(QWidget):
             lambda _i: self._source_switch.set_current(self._source.currentData()))
 
         self._pipeline = QComboBox()
-        self._pipeline.addItem("qvtpy (4D flow)", PIPELINE_QVTPY)
+        self._pipeline.addItem("neurovasq (4D flow)", PIPELINE_NEUROVASQ)
         self._pipeline.addItem("eicab (TOF)", PIPELINE_EICAB)
         self._pipeline.setCurrentIndex(0)
 
@@ -426,7 +426,7 @@ class QcPanel(QWidget):
             self._nifti_root.setText(str(default_nifti))
 
         self._results_root = QLineEdit()
-        self._results_root.setPlaceholderText("Subjects / qvtpy / …")
+        self._results_root.setPlaceholderText("Subjects / neurovasq / …")
         if default_results.is_dir():
             self._results_root.setText(str(default_results))
 
@@ -498,14 +498,14 @@ class QcPanel(QWidget):
             self._reload_subjects()
 
     def set_pipeline(self, key: str) -> None:
-        """Switch to pipeline *key* (``"qvtpy"`` or ``"eicab"``); reloads the subject list."""
+        """Switch to pipeline *key* (``"neurovasq"`` or ``"eicab"``); reloads the subject list."""
         index = self._pipeline.findData(key)
         if index >= 0 and index != self._pipeline.currentIndex():
             self._pipeline.setCurrentIndex(index)
 
     def _current_pipeline(self) -> str:
-        """The currently selected pipeline id (``"qvtpy"`` or ``"eicab"``)."""
-        return str(self._pipeline.currentData() or PIPELINE_QVTPY)
+        """The currently selected pipeline id (``"neurovasq"`` or ``"eicab"``)."""
+        return str(self._pipeline.currentData() or PIPELINE_NEUROVASQ)
 
     def _current_project(self) -> str:
         """The currently selected XNAT project id."""
@@ -514,8 +514,8 @@ class QcPanel(QWidget):
     def _required_slot(self) -> str:
         """The catalog ``asset_slot`` corresponding to the currently selected pipeline's resource."""
         label = (
-            XNAT_RESOURCE_QVTPY
-            if self._current_pipeline() == PIPELINE_QVTPY
+            XNAT_RESOURCE_NEUROVASQ
+            if self._current_pipeline() == PIPELINE_NEUROVASQ
             else XNAT_RESOURCE_EICAB
         )
         return resource_label_to_asset_slot(label)
@@ -564,8 +564,8 @@ class QcPanel(QWidget):
                 hit = assets[assets["asset_slot"].astype(str) == slot]
                 if "resource_label" in assets.columns:
                     label = (
-                        XNAT_RESOURCE_QVTPY
-                        if self._current_pipeline() == PIPELINE_QVTPY
+                        XNAT_RESOURCE_NEUROVASQ
+                        if self._current_pipeline() == PIPELINE_NEUROVASQ
                         else XNAT_RESOURCE_EICAB
                     )
                     hit = pd_concat_unique(
@@ -601,7 +601,7 @@ class QcPanel(QWidget):
             # list_pipeline_assets_for_subject per subject, which re-queries the
             # very same `assets` table filtered to that subject: 520 subjects
             # became ~1050 sqlite round-trips for a column we have loaded.
-            # (_required_slot only ever names the qvtpy or eicab slot, so the
+            # (_required_slot only ever names the neurovasq or eicab slot, so the
             # 4dflows bundle collapsing in that helper cannot apply here.)
             paths_by_subject: dict[str, str] = {}
             try:
@@ -865,7 +865,7 @@ class QcPanel(QWidget):
         gui_log(message)
 
     def _on_load_ok(self, payload: object) -> None:
-        """Open the resolved pipeline layers into Napari and (for qvtpy) attach the QC review and
+        """Open the resolved pipeline layers into Napari and (for neurovasq) attach the QC review and
         cohort violin docks."""
         assert isinstance(payload, dict)
         pipeline = str(payload["pipeline"])
@@ -873,8 +873,8 @@ class QcPanel(QWidget):
         primary = Path(payload["primary"])
         roots = [Path(p) for p in payload["roots"]]
         try:
-            if pipeline == PIPELINE_QVTPY:
-                loaded = load_qvtpy_qc_layers(
+            if pipeline == PIPELINE_NEUROVASQ:
+                loaded = load_neurovasq_qc_layers(
                     self._viewer,
                     self._app_state,
                     primary,
@@ -904,7 +904,7 @@ class QcPanel(QWidget):
                         f"Cohort violin dock skipped: {violin_exc}",
                         error=True,
                     )
-                notify(f"QC loaded qvtpy subject {subject_uid}.")
+                notify(f"QC loaded neurovasq subject {subject_uid}.")
             else:
                 loaded = load_eicab_qc_layers(
                     self._viewer, primary, tof_search_roots=roots

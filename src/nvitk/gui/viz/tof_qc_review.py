@@ -1,11 +1,11 @@
 """eICAB / TOF morphometrics review: OK / FAIL per vessel and measurement group, saved to the DB.
 
-The counterpart of the QVTPy measurement review (:mod:`nvitk.gui.viz.qc_review_panel`) for the
+The counterpart of the NeuroVasQ measurement review (:mod:`nvitk.gui.viz.qc_review_panel`) for the
 TOF pipeline: one row per vessel (``region_id``) and measurement group, with the subject's values
 from ``image_measurements`` (pipeline ``tof_morpho_v1``), a status and a comment. Saving writes
 ``qc_status`` (and ``qc_comment`` where the table has it) onto every variable of the group for
-that vessel, through :func:`nvitk.db.qvtpy_qc.publish_qvtpy_qc_reviews`, the same writer the
-QVTPy review uses; :func:`subject_review_status` gives the subject list its ✓ / ◑ tags.
+that vessel, through :func:`nvitk.db.neurovasq_qc.publish_neurovasq_qc_reviews`, the same writer the
+NeuroVasQ review uses; :func:`subject_review_status` gives the subject list its ✓ / ◑ tags.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from qtpy.QtWidgets import (
 
 from nvitk.gui.core import design
 from nvitk.gui.core.widgets import hint_label
-from nvitk.pipes.qvtpy.common.morpho_db_publish import TOF_MORPHO_PIPELINE_ID
+from nvitk.pipes.neurovasq.common.morpho_db_publish import TOF_MORPHO_PIPELINE_ID
 
 #: Measurement pipeline reviewed here.
 TOF_PIPELINE_ID = TOF_MORPHO_PIPELINE_ID
@@ -62,7 +62,7 @@ def review_variables() -> list[str]:
 
 def subject_review_status(repo: Any = None) -> dict[str, str]:
     """``{subject_uid: revised | partial | pending}`` for the TOF review."""
-    from nvitk.db.qvtpy_qc import subject_qc_status_summary
+    from nvitk.db.neurovasq_qc import subject_qc_status_summary
 
     return subject_qc_status_summary(repo, pipeline_id=TOF_PIPELINE_ID, variables=review_variables())
 
@@ -188,7 +188,7 @@ class TofReviewPanel(QWidget):
 
     def decisions(self) -> list[Any]:
         """One decision per variable of every reviewed (vessel, group)."""
-        from nvitk.db.qvtpy_qc import QcReviewDecision
+        from nvitk.db.neurovasq_qc import QcReviewDecision
 
         out = []
         present = {(str(r), str(v)) for r, v in zip(self._rows.get("region_id", []), self._rows.get("variable_id", []))}
@@ -206,7 +206,7 @@ class TofReviewPanel(QWidget):
 
     def save(self) -> dict[str, int] | None:
         """Write the review to ``image_measurements``; returns the writer's counts."""
-        from nvitk.db.qvtpy_qc import publish_qvtpy_qc_reviews
+        from nvitk.db.neurovasq_qc import publish_neurovasq_qc_reviews
         from nvitk.gui.core.activity import activity
 
         if not self._subject:
@@ -217,7 +217,7 @@ class TofReviewPanel(QWidget):
             return None
         try:
             with activity(f"Saving the TOF review of {self._subject}"):
-                result = publish_qvtpy_qc_reviews(subject_uid=self._subject, decisions=decisions,
+                result = publish_neurovasq_qc_reviews(subject_uid=self._subject, decisions=decisions,
                                                   reviewer=getpass.getuser(), pipeline_id=TOF_PIPELINE_ID,
                                                   build_sqlite_index=True)
         except Exception as exc:  # noqa: BLE001

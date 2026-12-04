@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare qvtpy ``pitc_profile.csv`` against a legacy QVT export CSV."""
+"""Compare neurovasq ``pitc_profile.csv`` against a legacy QVT export CSV."""
 
 from __future__ import annotations
 
@@ -31,14 +31,14 @@ def summarize(rows: list[dict[str, str]], region: str | None = None) -> dict[str
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("qvtpy_profile", type=Path)
+    parser.add_argument("neurovasq_profile", type=Path)
     parser.add_argument("legacy_profile", type=Path, help="CSV with pi, quality, distance_mm columns")
     parser.add_argument("--region", default=None)
     args = parser.parse_args()
 
-    a = summarize(_load_profile(args.qvtpy_profile), region=args.region)
+    a = summarize(_load_profile(args.neurovasq_profile), region=args.region)
     b = summarize(_load_profile(args.legacy_profile), region=args.region)
-    print("qvtpy:", a)
+    print("neurovasq:", a)
     print("legacy:", b)
 
 

@@ -21,15 +21,15 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from nvitk.db.qvtpy_anatomy import (
+from nvitk.db.neurovasq_anatomy import (
     ANATOMY_CONFIG_VARIABLES,
     load_anatomy_configs,
     publish_anatomy_configs,
 )
-from nvitk.db.qvtpy_qc import (
+from nvitk.db.neurovasq_qc import (
     QC_METRIC_VARIABLES,
     QcReviewDecision,
-    publish_qvtpy_qc_reviews,
+    publish_neurovasq_qc_reviews,
 )
 from nvitk.gui.tools.runner import notify
 from nvitk.gui.viz.left_dock import attach_left_inspection_dock
@@ -273,7 +273,7 @@ def load_qc_measurement_rows(
 
 
 #: Labels for the automatic metrics, mirroring ``stage9_autoqc.QC_LABELS`` without importing the
-#: pipeline into the viewer: the GUI must open on a machine that has no qvtpy stage installed.
+#: pipeline into the viewer: the GUI must open on a machine that has no neurovasq stage installed.
 QC_VESSEL_METRIC_LABELS: dict[str, str] = {
     "qc_flow_plausible": "Flow plausibility (literature band)",
     "qc_hypoplastic": "Plausibly hypoplastic (<0.8 mm)",
@@ -359,7 +359,7 @@ def load_autoqc_for_subject(
     """
     Per-vessel automatic QC metrics for one subject, keyed ``{metric: {region: value}}``.
 
-    Read from ``image_measurements`` (the qvtpy stage 9 writes them there as ordinary rows), so the
+    Read from ``image_measurements`` (the neurovasq stage 9 writes them there as ordinary rows), so the
     panel colours by whatever the dataset holds rather than recomputing anything.
 
     Regions are keyed **both** by their published spelling and by their canonical vessel, because a
@@ -502,7 +502,7 @@ class QcMeasurementsPanel(QWidget):
         self._rows: list[dict[str, Any]] = []
         self._autoqc: dict[str, Mapping[str, float]] = {}
         self._subject_autoqc: dict[str, float] = {}
-        self._status = QLabel("Load a qvtpy subject to review measurements.")
+        self._status = QLabel("Load a neurovasq subject to review measurements.")
         self._status.setWordWrap(True)
 
         self._table = QTableWidget(0, 5)
@@ -708,7 +708,7 @@ class QcMeasurementsPanel(QWidget):
         self._btn_revise.setEnabled(False)
         self._subject_qc_row.setVisible(False)
         self._colour_row.setVisible(False)
-        self._status.setText("Load a qvtpy subject to review measurements.")
+        self._status.setText("Load a neurovasq subject to review measurements.")
 
     def load_from_stage6(self, subject_uid: str, stage6_dir: Path) -> int:
         """
@@ -926,7 +926,7 @@ class QcMeasurementsPanel(QWidget):
         updated = 0
         if decisions:
             try:
-                result = publish_qvtpy_qc_reviews(
+                result = publish_neurovasq_qc_reviews(
                     subject_uid=self._subject_uid,
                     decisions=decisions,
                     build_sqlite_index=True,

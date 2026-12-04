@@ -685,12 +685,12 @@ def _run_gui_tool(
         )
         return to_numpy(suv_out.data)
 
-    if tool_id == "qvtpy_locs":
-        _run_qvtpy_locs(viewer, layer, params)
+    if tool_id == "neurovasq_locs":
+        _run_neurovasq_locs(viewer, layer, params)
         return None
 
-    if tool_id.startswith("qvtpy_stage"):
-        _run_qvtpy_stage(tool_id, params)
+    if tool_id.startswith("neurovasq_stage"):
+        _run_neurovasq_stage(tool_id, params)
         return None
 
     if tool_id == "measure_centerline_arc_length":
@@ -1789,7 +1789,7 @@ def _run_gui_tool(
     if tool_id == "seg_eicab":
         notify(
             "eICAB is cluster-oriented. Use: nvitk-eicab --help "
-            "or run the QVTpy / PESA-HEALTH pipeline stages with eICAB enabled."
+            "or run the NeuroVasQ / PESA-HEALTH pipeline stages with eICAB enabled."
         )
         return None
 
@@ -2676,11 +2676,11 @@ def _run_centerline_cut_junctions(
     return vol
 
 
-def _run_qvtpy_locs(viewer: Any, layer: Any, params: dict[str, Any]) -> None:
-    """Load LOC points into the viewer, either from an existing CSV or by first running QVTpy stage-5
+def _run_neurovasq_locs(viewer: Any, layer: Any, params: dict[str, Any]) -> None:
+    """Load LOC points into the viewer, either from an existing CSV or by first running NeuroVasQ stage-5
     LOC generation as a subprocess and loading its output."""
     from nvitk.gui.viz.loc_points import add_locs_layer, load_locs_csv
-    from nvitk.pipes.qvtpy import config as qcfg
+    from nvitk.pipes.neurovasq import config as qcfg
 
     mode = str(params.get("loc_mode") or "load_csv").strip()
     if mode == "generate":
@@ -2692,7 +2692,7 @@ def _run_qvtpy_locs(viewer: Any, layer: Any, params: dict[str, Any]) -> None:
         argv = [
             sys.executable,
             "-m",
-            "nvitk.pipes.qvtpy.stage5_loc_generation",
+            "nvitk.pipes.neurovasq.stage5_loc_generation",
             "--subject",
             subject,
             "--nifti-root",
@@ -2700,7 +2700,7 @@ def _run_qvtpy_locs(viewer: Any, layer: Any, params: dict[str, Any]) -> None:
             "--output-root",
             output_root,
             "--loc-arterial-strategy",
-            str(params.get("loc_arterial_strategy") or "qvtpy"),
+            str(params.get("loc_arterial_strategy") or "neurovasq"),
             "--cross-section-radius-vox",
             str(float(params.get("cross_section_radius_vox") or 10.0)),
         ]
@@ -2723,12 +2723,12 @@ def _run_qvtpy_locs(viewer: Any, layer: Any, params: dict[str, Any]) -> None:
     )
 
 
-def _run_qvtpy_stage(tool_id: str, params: dict[str, Any]) -> None:
-    """Run a single QVTpy pipeline stage (identified by *tool_id*) as a subprocess, notifying on
+def _run_neurovasq_stage(tool_id: str, params: dict[str, Any]) -> None:
+    """Run a single NeuroVasQ pipeline stage (identified by *tool_id*) as a subprocess, notifying on
     success/failure."""
-    from nvitk.gui.pipeline.qvtpy_stages import build_qvtpy_stage_argv
+    from nvitk.gui.pipeline.neurovasq_stages import build_neurovasq_stage_argv
 
-    argv = build_qvtpy_stage_argv(tool_id, params)
+    argv = build_neurovasq_stage_argv(tool_id, params)
     notify(f"Running: {' '.join(argv)}")
     code = run_subprocess_logged(argv)
     if code == 0:
@@ -2747,7 +2747,7 @@ def _run_measure_centerline_arc_length(
     3D centerline mask, either for the selected labels or every connected-component branch (label 0)."""
     from nvitk.gui.viz.centerline import centerline_polyline_for_label
     from nvitk.morphology.polyline_graph import extract_polylines_from_centerline
-    from nvitk.pipes.qvtpy.util.loc.loc_selection import polyline_cumulative_arc_length
+    from nvitk.pipes.neurovasq.util.loc.loc_selection import polyline_cumulative_arc_length
 
     arr = to_numpy(layer.data)
     if arr.ndim != 3:
@@ -2840,8 +2840,8 @@ def _run_measure_loc_hemodynamics(viewer: Any, layer: Any, params: dict[str, Any
     writing ``loc_measurements.csv`` next to the input and notifying with a summary."""
     from nvitk.gui.viz.loc_points import load_locs_csv
     from nvitk.measure.hemodynamics import velocity_mm_s_from_phases
-    from nvitk.pipes.qvtpy import config as qcfg
-    from nvitk.pipes.qvtpy.util.loc.loc_measure import run_loc_measurements
+    from nvitk.pipes.neurovasq import config as qcfg
+    from nvitk.pipes.neurovasq.util.loc.loc_measure import run_loc_measurements
 
     csv_s = str(params.get("locs_csv") or "").strip()
     subject = str(params.get("subject") or "").strip()
@@ -2995,10 +2995,10 @@ def _prepare_vessel_hemo_for_viz(
 ):
     """Gather everything needed to visualize per-vessel hemodynamics (velocity field, resampled
     segmentation, magnitude/CD reference, temporal resolution) from the AP/RL/FH/reference layers
-    named in *params*, ready to hand off to :func:`~nvitk.pipes.qvtpy.util.hemodynamics.vessel_hemodynamics.compute_vessel_hemodynamics`."""
+    named in *params*, ready to hand off to :func:`~nvitk.pipes.neurovasq.util.hemodynamics.vessel_hemodynamics.compute_vessel_hemodynamics`."""
     from nvitk.measure.hemodynamics import velocity_mm_s_from_phases
-    from nvitk.pipes.qvtpy.stage6_measure import _cardiac_frame_duration_s
-    from nvitk.pipes.qvtpy.util.hemodynamics.vessel_hemodynamics import compute_vessel_hemodynamics
+    from nvitk.pipes.neurovasq.stage6_measure import _cardiac_frame_duration_s
+    from nvitk.pipes.neurovasq.util.hemodynamics.vessel_hemodynamics import compute_vessel_hemodynamics
 
     ap_name = _layer_param(params, "ap_layer")
     rl_name = _layer_param(params, "rl_layer")
@@ -3734,7 +3734,7 @@ def _run_viz_tof_morphometrics(viewer: Any, layer: Any, params: dict[str, Any]) 
     if not stage7:
         raise ValueError(
             "Set stage7_dir to the subject stage-7 folder "
-            "(…/<subject>/qvtpy/stage7_morphometrics)."
+            "(…/<subject>/neurovasq/stage7_morphometrics)."
         )
     stage7_path = Path(stage7)
     if not stage7_path.is_dir():
@@ -4015,7 +4015,7 @@ def _run_cross_sections_generic(viewer: Any, layer: Any, params: dict[str, Any])
     """Cross-sections for any segmentation, without the 4D-flow apparatus.
 
     The active layer is the mask. Everything the 4D-flow tool insists on: a
-    complex-difference volume, the AP/RL/FH phase triple, and a qvtpy stage
+    complex-difference volume, the AP/RL/FH phase triple, and a neurovasq stage
     directory to read named branches and venous vocabulary out of: is either
     optional here or absent, because none of it exists for a segmentation that
     did not come from that pipeline. What remains is the part that was always
@@ -4110,13 +4110,13 @@ def _run_viz_vessel_cross_sections(
     install the pick-and-inspect session via
     :func:`~nvitk.gui.viz.vessel_cross_sections.install_vessel_cross_sections`."""
     from nvitk.gui.viz.vessel_cross_sections import install_vessel_cross_sections
-    from nvitk.pipes.qvtpy.util.centerline.centerline_io import (
+    from nvitk.pipes.neurovasq.util.centerline.centerline_io import (
         CENTERLINE_SEG_BRANCHES_JSON,
         load_arterial_branches,
         load_centerline_meta,
         load_venous_centerlines,
     )
-    from nvitk.pipes.qvtpy import config as qvt_cfg
+    from nvitk.pipes.neurovasq import config as qvt_cfg
 
     cd_name = _layer_param(params, "cd_layer")
     if not cd_name:
@@ -4998,7 +4998,7 @@ def _run_eicab_postprocess(viewer: Any, layer: Any, params: dict[str, Any]) -> N
     import numpy as numpy_host  # module ``np`` may be a CuPy proxy via ``setup(globals())``
 
     from nvitk.gui.core.spatial import layer_spatial_kwargs
-    from nvitk.pipes.qvtpy.util.eicab.eicab_postprocess import postprocess_eicab_variants
+    from nvitk.pipes.neurovasq.util.eicab.eicab_postprocess import postprocess_eicab_variants
 
     tof_layer = _resolve_layer(viewer, str(params.get("reference_layer") or ""))
     tof_img = layer_to_image(tof_layer)
@@ -5029,7 +5029,7 @@ def _run_eicab_postprocess(viewer: Any, layer: Any, params: dict[str, Any]) -> N
                                      visible=kind == ("wb" if "wb" in masks else "cw"), **kw)
         try:  # name the post-process's own labels (A2 / M2) like the eICAB ones
             from nvitk.gui.labels.catalog import LABEL_NAMES_KEY
-            from nvitk.pipes.qvtpy.labels import EICAB_ID_TO_NAME
+            from nvitk.pipes.neurovasq.labels import EICAB_ID_TO_NAME
 
             meta = dict(pp_layer.metadata or {})
             meta[LABEL_NAMES_KEY] = {int(k): v for k, v in EICAB_ID_TO_NAME.items() if int(k) > 0}

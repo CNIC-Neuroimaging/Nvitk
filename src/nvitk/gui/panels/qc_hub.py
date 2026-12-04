@@ -1,16 +1,16 @@
-"""The QC tab: one place to review QVTPy, eICAB and PESA-Health results, subject by subject.
+"""The QC tab: one place to review NeuroVasQ, eICAB and PESA-Health results, subject by subject.
 
-One pipeline choice at the top (QVTPy · 4D flow, eICAB · TOF, PESA-Health · CT-PET / Dixon) drives
+One pipeline choice at the top (NeuroVasQ · 4D flow, eICAB · TOF, PESA-Health · CT-PET / Dixon) drives
 two sections, laid out like the PESA-Health review:
 
-* **Subject**: where the subjects come from and which one to load. QVTPy and eICAB read the XNAT
+* **Subject**: where the subjects come from and which one to load. NeuroVasQ and eICAB read the XNAT
   catalog or local NIfTI / results roots (:class:`~nvitk.gui.panels.qc.QcPanel`); PESA-Health reads
   the pipeline's data preset (cohort folders) (:class:`~nvitk.gui.panels.pesa_health_qc.PesaHealthQcPanel`).
   Subjects already reviewed are tagged ✓ (all decided) or ◑ (some).
 * **Review**: the loaded subject's measurements with a status and a comment per row, saved to
   the dataset:
 
-  - QVTPy: per vessel / territory flow metrics, autoQC colouring, *Mark as revised*
+  - NeuroVasQ: per vessel / territory flow metrics, autoQC colouring, *Mark as revised*
     (:class:`~nvitk.gui.viz.qc_review_panel.QcMeasurementsPanel`), into
     ``image_measurements.qc_status`` (pipeline ``4dflow_v1``);
   - eICAB: per vessel geometry / lesion / variant groups of the TOF morphometrics
@@ -35,7 +35,7 @@ from nvitk.gui.core.widgets import Section, SegmentedButtons
 
 #: (key, label, icon) of the pipelines the hub reviews.
 PIPELINES: tuple[tuple[str, str, str], ...] = (
-    ("qvtpy", "QVTPy · 4D flow", "wave"),
+    ("neurovasq", "NeuroVasQ · 4D flow", "wave"),
     ("eicab", "eICAB · TOF", "vessel"),
     ("pesa_health", "PESA-Health", "droplet"),
 )
@@ -46,10 +46,10 @@ def _stored_pipeline() -> str:
     try:
         from nvitk.gui.core.prefs import load_prefs
 
-        value = str(load_prefs().get(PREF_KEY) or "qvtpy")
+        value = str(load_prefs().get(PREF_KEY) or "neurovasq")
     except Exception:  # noqa: BLE001
-        value = "qvtpy"
-    return value if value in {k for k, _l, _i in PIPELINES} else "qvtpy"
+        value = "neurovasq"
+    return value if value in {k for k, _l, _i in PIPELINES} else "neurovasq"
 
 
 class QcHub(QWidget):
@@ -74,10 +74,10 @@ class QcHub(QWidget):
         root.addWidget(self._choice)
 
         # Reviews first: the subject panel is told where to put them.
-        self.qvtpy_review = QcMeasurementsPanel()
+        self.neurovasq_review = QcMeasurementsPanel()
         self.tof_review = TofReviewPanel()
         self.subjects = QcPanel(viewer, app_state, on_inputs_opened=on_inputs_opened, embedded=True,
-                                review_panel=self.qvtpy_review, tof_review=self.tof_review)
+                                review_panel=self.neurovasq_review, tof_review=self.tof_review)
         self.pesa_health = PesaHealthQcPanel(viewer, embedded=True)
         self.pesa_health.setParent(self)
         self.pesa_health.hide()
@@ -86,7 +86,7 @@ class QcHub(QWidget):
         self._pickers.addWidget(self.subjects)
         self._pickers.addWidget(self.pesa_health.picker)
         self._reviews = QStackedWidget()
-        for widget in (self.qvtpy_review, self.tof_review, self.pesa_health.review):
+        for widget in (self.neurovasq_review, self.tof_review, self.pesa_health.review):
             self._reviews.addWidget(widget)
 
         subject = Section("Subject", icon_name="database", hue="blue", pref_key="qc.subject")
@@ -114,7 +114,7 @@ class QcHub(QWidget):
         return self._choice.current()
 
     def set_pipeline(self, key: str, *, remember: bool = True) -> None:
-        """Review pipeline *key* (``qvtpy``, ``eicab`` or ``pesa_health``)."""
+        """Review pipeline *key* (``neurovasq``, ``eicab`` or ``pesa_health``)."""
         if self._choice.current() != key:
             self._choice.set_current(key)
         if key == "pesa_health":
@@ -124,7 +124,7 @@ class QcHub(QWidget):
                 self.pesa_health.ensure_loaded()
         else:
             self._pickers.setCurrentIndex(0)
-            self._reviews.setCurrentIndex(0 if key == "qvtpy" else 1)
+            self._reviews.setCurrentIndex(0 if key == "neurovasq" else 1)
             self.subjects.set_pipeline(key)
         if remember:
             try:

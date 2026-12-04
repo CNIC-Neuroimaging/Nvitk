@@ -3,7 +3,7 @@ Dock for the brain-vascular map: inputs, optional registration, and the clicked 
 
 The pipeline, from the top of the dock down:
 
-1. **Vessel mask**: a multilabel segmentation (eICAB / TopBrain / QVTPy). Its label vocabulary
+1. **Vessel mask**: a multilabel segmentation (eICAB / TopBrain / NeuroVasQ). Its label vocabulary
    names the arteries; the guess from the layer can be overridden.
 2. **Parcellation** of an input image (ANTsPyNet DKT or FastSurfer on a T1w MRI,
    TotalSegmentator's brain structures on a CT), or an existing label layer; as Desikan-
@@ -491,7 +491,7 @@ class BrainVascPanel(QWidget):
         form.setContentsMargins(0, 0, 0, 0)
 
         self._vessel = QComboBox()
-        self._vessel.setToolTip("Multilabel vessel segmentation (eICAB, TopBrain, QVTPy…).")
+        self._vessel.setToolTip("Multilabel vessel segmentation (eICAB, TopBrain, NeuroVasQ…).")
         self._vessel.currentIndexChanged.connect(self._on_vessel_changed)
         form.addRow("Vessel mask", self._vessel)
 
@@ -723,7 +723,7 @@ class BrainVascPanel(QWidget):
         self._vocab.clear()
         self._vocab.addItem(f"auto ({guess})" if guess else "auto (none found)", _AUTO)
         for key, schema in all_schemas().items():
-            if schema.group.startswith(("Segmentation / vessels", "Pipelines / QVTpy")) or key.startswith("topbrain"):
+            if schema.group.startswith(("Segmentation / vessels", "Pipelines / NeuroVasQ")) or key.startswith("topbrain"):
                 self._vocab.addItem(schema.title, key)
         index = self._vocab.findData(current) if current else 0
         self._vocab.setCurrentIndex(max(index, 0))

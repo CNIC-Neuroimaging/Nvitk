@@ -1,8 +1,8 @@
-"""Register qvtpy / eICAB pipeline outputs in the ``assets`` catalog table.
+"""Register neurovasq / eICAB pipeline outputs in the ``assets`` catalog table.
 
-Supports local results trees (``<results>/<subject>/eicab`` and ``.../qvtpy``) and
+Supports local results trees (``<results>/<subject>/eicab`` and ``.../neurovasq``) and
 rows produced by :mod:`nvitk.db.xnat_pipeline_resources` from XNAT experiment
-resources with the same labels (``eicab``, ``qvtpy``).
+resources with the same labels (``eicab``, ``neurovasq``).
 """
 
 from __future__ import annotations
@@ -15,16 +15,16 @@ import pandas as pd
 
 from nvitk.core.logger import Logger
 from nvitk.db.storage import utc_now_iso
-from nvitk.pipes.qvtpy import config as qvt_cfg
-from nvitk.pipes.qvtpy.stage1_eicab import _output_has_segmentation
-from nvitk.pipes.qvtpy.util.io.qc_report import check_subject_stages
+from nvitk.pipes.neurovasq import config as qvt_cfg
+from nvitk.pipes.neurovasq.stage1_eicab import _output_has_segmentation
+from nvitk.pipes.neurovasq.util.io.qc_report import check_subject_stages
 
 from .repo import DataRepo
 
 log = Logger()
 
 XNAT_RESOURCE_EICAB = qvt_cfg.STAGE1_EICAB_DIR
-XNAT_RESOURCE_QVTPY = qvt_cfg.QVT_SUBDIR
+XNAT_RESOURCE_NEUROVASQ = qvt_cfg.QVT_SUBDIR
 XNAT_RESOURCE_4DFLOWS = "4dflows"
 
 from nvitk.db.config.xnat_rules import load_xnat_rules as _load_xnat_rules
@@ -54,7 +54,7 @@ def pipeline_filter_slots() -> tuple[str, ...]:
 
 #: The module constants older code imports, read from the current dataset's rules on access.
 _LIVE = {
-    "QVTPY_PIPELINE_RESOURCES": bundle_resources,
+    "NEUROVASQ_PIPELINE_RESOURCES": bundle_resources,
     "GUI_PIPELINE_RESOURCES": gui_resources,
     "PIPELINE_RESOURCE_TO_SLOT": lambda: {k: str(v["asset_slot"]) for k, v in pipeline_resources().items()},
     "PIPELINE_RESOURCE_TO_PIPELINE_ID": lambda: {k: str(v.get("pipeline_id") or f"{k}_v1")
@@ -70,7 +70,7 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-_DEFAULT_QVTPY_QC_STAGES: tuple[str, ...] = (
+_DEFAULT_NEUROVASQ_QC_STAGES: tuple[str, ...] = (
     "stage2",
     "stage3",
     "stage4",
@@ -135,13 +135,13 @@ def describe_local_eicab_resource(resource_dir: Path) -> dict[str, Any]:
     }
 
 
-def describe_local_qvtpy_resource(
+def describe_local_neurovasq_resource(
     resource_dir: Path,
     *,
-    required_stages: Iterable[str] = _DEFAULT_QVTPY_QC_STAGES,
+    required_stages: Iterable[str] = _DEFAULT_NEUROVASQ_QC_STAGES,
 ) -> dict[str, Any]:
-    """Summarize a local ``qvtpy`` output directory: per-stage QC completeness (via
-    :func:`~nvitk.pipes.qvtpy.util.io.qc_report.check_subject_stages`), overall completeness, file
+    """Summarize a local ``neurovasq`` output directory: per-stage QC completeness (via
+    :func:`~nvitk.pipes.neurovasq.util.io.qc_report.check_subject_stages`), overall completeness, file
     count, and a sample of NIfTI file paths."""
     subject = resource_dir.parent.name
     results_root = resource_dir.parent.parent
@@ -154,7 +154,7 @@ def describe_local_qvtpy_resource(
     stage_status = {c.stage: {"complete": c.complete, "detail": c.detail} for c in checks}
     complete = all(c.complete for c in checks)
     return {
-        "resource_label": XNAT_RESOURCE_QVTPY,
+        "resource_label": XNAT_RESOURCE_NEUROVASQ,
         "complete": bool(complete),
         "n_files": _count_tree_files(resource_dir),
         "required_stages": list(required_stages),
@@ -167,17 +167,17 @@ def describe_local_pipeline_resource(
     resource_dir: Path,
     resource_label: str,
     *,
-    required_qvtpy_stages: Iterable[str] = _DEFAULT_QVTPY_QC_STAGES,
+    required_neurovasq_stages: Iterable[str] = _DEFAULT_NEUROVASQ_QC_STAGES,
 ) -> dict[str, Any]:
-    """Dispatch to the resource-specific describer for *resource_label* (``eicab``/``qvtpy``), or fall
+    """Dispatch to the resource-specific describer for *resource_label* (``eicab``/``neurovasq``), or fall
     back to a generic "does the directory have any files" summary for other pipeline resources."""
     label = str(resource_label).strip().lower()
     if label == XNAT_RESOURCE_EICAB:
         return describe_local_eicab_resource(resource_dir)
-    if label == XNAT_RESOURCE_QVTPY:
-        return describe_local_qvtpy_resource(
+    if label == XNAT_RESOURCE_NEUROVASQ:
+        return describe_local_neurovasq_resource(
             resource_dir,
-            required_stages=required_qvtpy_stages,
+            required_stages=required_neurovasq_stages,
         )
     return {
         "resource_label": label,
@@ -241,9 +241,9 @@ def register_local_pipeline_tree(
     resources: Iterable[str] | None = None,
     source: str = "local_pipeline",
     source_batch_id: str | None = None,
-    required_qvtpy_stages: Iterable[str] = _DEFAULT_QVTPY_QC_STAGES,
+    required_neurovasq_stages: Iterable[str] = _DEFAULT_NEUROVASQ_QC_STAGES,
 ) -> pd.DataFrame:
-    """Build ``assets`` rows for local ``eicab`` / ``qvtpy`` subject directories."""
+    """Build ``assets`` rows for local ``eicab`` / ``neurovasq`` subject directories."""
     root = Path(results_root).expanduser().resolve()
     if not root.is_dir():
         raise FileNotFoundError(f"Results root is not a directory: {root}")
@@ -264,7 +264,7 @@ def register_local_pipeline_tree(
             detail = describe_local_pipeline_resource(
                 resource_dir,
                 resource_label,
-                required_qvtpy_stages=required_qvtpy_stages,
+                required_neurovasq_stages=required_neurovasq_stages,
             )
             rows.append(
                 _bundle_asset_row(
@@ -288,7 +288,7 @@ def upsert_local_pipeline_assets(
     resources: Iterable[str] | None = None,
     source: str = "local_pipeline",
     source_batch_id: str | None = None,
-    required_qvtpy_stages: Iterable[str] = _DEFAULT_QVTPY_QC_STAGES,
+    required_neurovasq_stages: Iterable[str] = _DEFAULT_NEUROVASQ_QC_STAGES,
     dry_run: bool = False,
     build_sqlite_index: bool = False,
 ) -> pd.DataFrame:
@@ -299,7 +299,7 @@ def upsert_local_pipeline_assets(
         resources=resources,
         source=source,
         source_batch_id=source_batch_id,
-        required_qvtpy_stages=required_qvtpy_stages,
+        required_neurovasq_stages=required_neurovasq_stages,
     )
     if dry_run or df.empty:
         return df
@@ -319,12 +319,12 @@ def upsert_local_pipeline_assets(
 __all__ = [
     "PIPELINE_RESOURCE_TO_PIPELINE_ID",
     "PIPELINE_RESOURCE_TO_SLOT",
-    "QVTPY_PIPELINE_RESOURCES",
+    "NEUROVASQ_PIPELINE_RESOURCES",
     "XNAT_RESOURCE_EICAB",
-    "XNAT_RESOURCE_QVTPY",
+    "XNAT_RESOURCE_NEUROVASQ",
     "describe_local_eicab_resource",
     "describe_local_pipeline_resource",
-    "describe_local_qvtpy_resource",
+    "describe_local_neurovasq_resource",
     "register_local_pipeline_tree",
     "resource_label_to_asset_slot",
     "resource_label_to_pipeline_id",

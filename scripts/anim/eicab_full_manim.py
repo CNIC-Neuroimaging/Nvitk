@@ -1,8 +1,8 @@
-"""Manim animation of the complete eICAB + post-process (qvtpy stage 1), every 0.5 mm voxel.
+"""Manim animation of the complete eICAB + post-process (neurovasq stage 1), every 0.5 mm voxel.
 
 From the TOF angiogram to the post-processed labels, on the stenosis example: eICAB's
 circle-of-Willis labels inside its box, then the nvitk post-process
-(:func:`nvitk.pipes.qvtpy.util.eicab.eicab_postprocess.postprocess_eicab_variants`): local
+(:func:`nvitk.pipes.neurovasq.util.eicab.eicab_postprocess.postprocess_eicab_variants`): local
 half-maximum re-segmentation (the anterior choroidals go with it), ICAs to the image floor, the
 competitive distal growth along the Frangi tree (the expansion), and, quickly on one isolated ICA,
 the siphon min-cut (the fetal example's left ICA as stage 1 cut it: this subject's siphons close
@@ -106,7 +106,7 @@ class EicabFull(GLScene):
         # ---------------------------------------------------------------- 0 · title, TOF MIP
         self.orbit(ORBIT)
         card = self.title_card("From TOF angiography to a labelled arterial tree",
-                               "eICAB + nvitk post-process  ·  qvtpy stage 1",
+                               "eICAB + nvitk post-process  ·  neurovasq stage 1",
                                "TOF MRA, 0.5 mm voxels  ·  every voxel drawn")
         self.animate_gl(lambda f: setattr(mip, "opacity", 0.9 * f), run_time=T(2.0), extra=[FadeIn(card)])
         self.hold(T(1.5))

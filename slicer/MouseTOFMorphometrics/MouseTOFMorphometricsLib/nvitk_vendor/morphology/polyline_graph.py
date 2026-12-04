@@ -4,7 +4,7 @@
 # Regenerate: python MouseTOFMorphometricsLib/vendor_sync.py
 # The only change from upstream is the root package rename nvitk -> nvitk_vendor.
 # ─────────────────────────────────────────────────────────────────────────
-"""Skeleton-graph polyline and junction extraction (qvtpy-style branch chains)."""
+"""Skeleton-graph polyline and junction extraction (neurovasq-style branch chains)."""
 
 from __future__ import annotations
 
@@ -601,7 +601,7 @@ def extract_polylines_from_centerline(
     centerline
         3D array: binary centerline (>0) or integer label volume.
     mode
-        ``junction_split`` (qvtpy-style branch chains) or ``longest_path`` (single diameter path).
+        ``junction_split`` (neurovasq-style branch chains) or ``longest_path`` (single diameter path).
     label_id
         When set, only voxels equal to this label are used.
     reskeletonize

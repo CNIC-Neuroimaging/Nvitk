@@ -24,8 +24,8 @@ Profiles
     deliberate changes listed in the profile comments (siphon-curvature fix; non-overlapping
     connected-edge segment export). A whole-brain (WB) profile, tuned on its own, is pending.
 
-Paths (segmentation input, output directory, topology) are resolved by the qvtpy stage-7 driver
-(:mod:`nvitk_vendor.pipes.qvtpy.stage7_morphometrics`), not here.
+Paths (segmentation input, output directory, topology) are resolved by the neurovasq stage-7 driver
+(:mod:`nvitk_vendor.pipes.neurovasq.stage7_morphometrics`), not here.
 """
 
 from __future__ import annotations
@@ -170,7 +170,7 @@ _EICAB_CW: dict[str, Any] = {
     # cow parity: later root->terminal paths drop the trunk they share with earlier ones and their
     # stenosis / enlargement detection is re-run on the remaining branch (its own taper
     # reference); 0 keeps one shared point, as cow_morpho. The exported geometry is unaffected:
-    # the non-overlapping segments (nvitk_vendor design, docs/pipelines/qvtpy-morphometrics.md) are cut
+    # the non-overlapping segments (nvitk_vendor design, docs/pipelines/neurovasq-morphometrics.md) are cut
     # junction-to-junction from whichever measured path runs along them.
     "PRUNE_OVERLAPPING_FINAL_CENTERLINE_PREFIXES": True,
     "KEEP_SHARED_PREFIX_AT_BIFURCATION_MM": 0.0,

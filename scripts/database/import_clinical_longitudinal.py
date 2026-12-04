@@ -595,7 +595,7 @@ def main(
     write: bool,
 ) -> None:
     """Import every visit of the longitudinal clinical block into clinical_measurements."""
-    from nvitk.pipes.qvtpy.stage9_autoqc import _open_repo
+    from nvitk.pipes.neurovasq.stage9_autoqc import _open_repo
 
     try:
         repo = _open_repo(dataset)

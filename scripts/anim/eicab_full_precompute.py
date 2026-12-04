@@ -1,6 +1,6 @@
 """Precompute the complete eICAB + post-process run for ``eicab_full_manim.py`` (dense voxels).
 
-Runs :func:`nvitk.pipes.qvtpy.util.eicab.eicab_postprocess.postprocess_eicab_variants` once, as
+Runs :func:`nvitk.pipes.neurovasq.util.eicab.eicab_postprocess.postprocess_eicab_variants` once, as
 stage 1 does (both masks: CW_pp and the distal-grown WB_pp), on the example subject's eICAB
 circle-of-Willis labels and TOF, and records every step by wrapping the functions it calls for
 that run (nothing is re-implemented):
@@ -139,7 +139,7 @@ def compute(eicab_dir: Path) -> tuple[dict[str, np.ndarray], dict]:
     from nvitk.core.backend import set_global_backend
 
     set_global_backend("numpy")
-    import nvitk.pipes.qvtpy.util.eicab.eicab_postprocess as ep
+    import nvitk.pipes.neurovasq.util.eicab.eicab_postprocess as ep
     import nvitk.segmentation.vessel_refine as vr
     from eicab_pp_precompute import _inset_reseg
 
@@ -259,7 +259,7 @@ def siphon(eicab_dir: Path) -> tuple[dict[str, np.ndarray], dict]:
 
     import siphon_cut_precompute as scp
 
-    import nvitk.pipes.qvtpy.util.eicab.eicab_postprocess as ep
+    import nvitk.pipes.neurovasq.util.eicab.eicab_postprocess as ep
     import nvitk.segmentation.vessel_refine as vr
 
     tof_img = nib.load(eicab_dir / "TOF_resampled.nii.gz")

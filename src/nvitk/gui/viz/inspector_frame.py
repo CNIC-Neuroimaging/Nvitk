@@ -1,4 +1,4 @@
-"""One frame for every QVTPy inspection panel: identity, figure and table export, help.
+"""One frame for every NeuroVasQ inspection panel: identity, figure and table export, help.
 
 The inspection panels (cross-sections, hemodynamics, cohort violins, CPR, morphometrics,
 lesions, QC measurements, brain-vascular map) grew one at a time, each with its own title, its

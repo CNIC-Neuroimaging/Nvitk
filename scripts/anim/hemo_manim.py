@@ -1,4 +1,4 @@
-"""Manim animation of the 4D-flow hemodynamics (qvtpy stage 6), on the example subject.
+"""Manim animation of the 4D-flow hemodynamics (neurovasq stage 6), on the example subject.
 
 What stage 6 measures, in general: the velocity vector of every voxel of the 4D-flow
 segmentation through the cardiac cycle; the blood's paths (particles advected through that field,
@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from anim_voxels import FONT, INK, INK_FAINT, INK_SOFT, hex_of, rgb, run_scene  # noqa: E402
 from gl_render import Arrows, Quad, Spheres, Voxels  # noqa: E402
 from gl_scene import GLScene, make_axes  # noqa: E402
-from vessel_palette import GHOST, QVTPY_COLORS, colors_of, sequential, speed_ramp  # noqa: E402
+from vessel_palette import GHOST, NEUROVASQ_COLORS, colors_of, sequential, speed_ramp  # noqa: E402
 
 DATA_PATH = Path(os.environ.get("HE_STAGES", str(Path(__file__).with_name("hemo_stages.npz"))))
 FAST = os.environ.get("HE_FAST", "0") == "1"
@@ -132,9 +132,9 @@ class FlowHemodynamics(GLScene):
 
         # ------------------------------------------------------------ 0 · title
         card = self.title_card("Blood flow in the brain: 4D-flow hemodynamics",
-                               "qvtpy stage 6  ·  velocity in 3D, through the cardiac cycle",
+                               "neurovasq stage 6  ·  velocity in 3D, through the cardiac cycle",
                                "the 4D-flow segmentation of stage 4, 0.78 mm voxels")
-        seg_rgb = colors_of(lab, QVTPY_COLORS)
+        seg_rgb = colors_of(lab, NEUROVASQ_COLORS)
         self.voxel_transition(vox, seg_rgb, np.full(len(vox), 1.0), run_time=T(2.4), delay=world[:, 2], lag=0.6,
                               extra=[FadeIn(card)])
         self.hold(T(1.6))
@@ -367,7 +367,7 @@ class FlowHemodynamics(GLScene):
         for k in order:
             nm = names[k].replace("_", " ")
             vid = int(locs[k, 0])
-            col = QVTPY_COLORS.get(vid, INK_SOFT)
+            col = NEUROVASQ_COLORS.get(vid, INK_SOFT)
             label = Text(nm, font=FONT, color=INK, font_size=12)
             barr = Rectangle(width=max(0.03, 2.6 * qm[k] / qtop), height=0.13, fill_color=col, fill_opacity=1,
                              stroke_width=0)

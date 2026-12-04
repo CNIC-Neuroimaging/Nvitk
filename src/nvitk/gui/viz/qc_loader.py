@@ -1,4 +1,4 @@
-"""Locate and load QC assets for qvtpy / eicab pipelines into Napari."""
+"""Locate and load QC assets for neurovasq / eicab pipelines into Napari."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import numpy as np
 from nvitk.core.array import to_numpy
 from nvitk.core.logger import Logger
 from nvitk.gui.io.napari_io import open_paths_with_nvitk
-from nvitk.pipes.qvtpy import config as cfg
+from nvitk.pipes.neurovasq import config as cfg
 
 log = Logger()
 
@@ -67,11 +67,11 @@ def _open_nifti(viewer: Any, path: Path, *, name: str, visible: bool) -> Any | N
     return _set_layer_visible(viewer, name, visible)
 
 
-def resolve_qvtpy_tree(resource_root: Path) -> Path:
-    """Return the directory that contains ``qvtpy/`` stage folders.
+def resolve_neurovasq_tree(resource_root: Path) -> Path:
+    """Return the directory that contains ``neurovasq/`` stage folders.
 
-    Accepts a subject root, a ``qvtpy/`` folder, or an XNAT unpack that still has
-    ``.../resources/qvtpy/files/stage*`` nesting.
+    Accepts a subject root, a ``neurovasq/`` folder, or an XNAT unpack that still has
+    ``.../resources/neurovasq/files/stage*`` nesting.
     """
     root = Path(resource_root)
     if (root / cfg.QVT_SUBDIR).is_dir() and (
@@ -98,9 +98,9 @@ def resolve_qvtpy_tree(resource_root: Path) -> Path:
 
 
 def resolve_stage6_dir(resource_root: Path) -> Path | None:
-    """Locate ``stage6_measure`` under a subject / qvtpy / XNAT download tree."""
+    """Locate ``stage6_measure`` under a subject / neurovasq / XNAT download tree."""
     root = Path(resource_root)
-    subject_root = resolve_qvtpy_tree(root)
+    subject_root = resolve_neurovasq_tree(root)
     candidates = (
         subject_root / cfg.QVT_SUBDIR / cfg.STAGE6_MEASURE_DIR,
         subject_root / cfg.STAGE6_MEASURE_DIR,
@@ -202,7 +202,7 @@ def _scanner_frame_copy(path: Path, eicab_dir: Path) -> Path:
 
     import nibabel as nib
 
-    from nvitk.pipes.qvtpy.util.eicab.eicab_postprocess import PP_REPORT_JSON
+    from nvitk.pipes.neurovasq.util.eicab.eicab_postprocess import PP_REPORT_JSON
 
     try:
         rep = json.loads((Path(eicab_dir) / PP_REPORT_JSON).read_text(encoding="utf-8"))
@@ -266,8 +266,8 @@ def load_eicab_qc_layers(
 
 
 def find_stage7_dir(eicab_dir: Path, search_roots: list[Path]) -> Path | None:
-    """The subject's stage-7 morphometrics folder: ``qvtpy/stage7_morphometrics`` beside its
-    ``eicab`` folder, else the first one under *search_roots* (e.g. a downloaded ``qvtpy``
+    """The subject's stage-7 morphometrics folder: ``neurovasq/stage7_morphometrics`` beside its
+    ``eicab`` folder, else the first one under *search_roots* (e.g. a downloaded ``neurovasq``
     resource) that holds a vessel table."""
     beside = Path(eicab_dir).parent / cfg.QVT_SUBDIR / cfg.STAGE7_MORPHOMETRICS_DIR
     if (beside / "vessel_summary.csv").is_file():
@@ -302,19 +302,19 @@ def load_eicab_morphometrics(viewer: Any, loaded: dict[str, Any], search_roots: 
     return counts
 
 
-def load_qvtpy_qc_layers(
+def load_neurovasq_qc_layers(
     viewer: Any,
     app_state: dict[str, Any],
     resource_root: Path,
     *,
     extra_search_roots: list[Path] | None = None,
 ) -> dict[str, Any]:
-    """Load qvtpy QC layers and auxiliary docks for one subject."""
+    """Load neurovasq QC layers and auxiliary docks for one subject."""
     from nvitk.gui.viz.loc_points import add_locs_layer, load_locs_csv
     from nvitk.gui.viz.vessel_cross_sections import install_vessel_cross_sections
     from nvitk.gui.core.spatial import layer_to_image
 
-    subject_root = resolve_qvtpy_tree(resource_root)
+    subject_root = resolve_neurovasq_tree(resource_root)
     qvt = subject_root / cfg.QVT_SUBDIR
     if not qvt.is_dir():
         # Resource may unpack directly as stage folders.
@@ -454,7 +454,7 @@ def load_qvtpy_qc_layers(
             venous_cls: dict[str, Any] | None = None
             venous_labels: dict[str, int] | None = None
             try:
-                from nvitk.pipes.qvtpy.util.centerline.centerline_io import (
+                from nvitk.pipes.neurovasq.util.centerline.centerline_io import (
                     CENTERLINE_SEG_BRANCHES_JSON,
                     flatten_branches,
                     load_arterial_branches,
@@ -590,7 +590,7 @@ def load_qvtpy_qc_layers(
         try:
             from nvitk.gui.viz.hemo_geometry import add_hemo_geometry_layers
             from nvitk.gui.viz.hemo_plot_panel import show_hemodynamics_plot
-            from nvitk.pipes.qvtpy.util.hemodynamics.hemo_viz_io import (
+            from nvitk.pipes.neurovasq.util.hemodynamics.hemo_viz_io import (
                 apply_saved_hemo_summaries,
                 hemo_params_from_measure_meta,
                 load_saved_root_summaries,
@@ -611,7 +611,7 @@ def load_qvtpy_qc_layers(
                 and fh_lyr is not None
             ):
                 from nvitk.gui.tools.runner import _prepare_vessel_hemo_for_viz
-                from nvitk.pipes.qvtpy.util.centerline.centerline_io import load_centerlines
+                from nvitk.pipes.neurovasq.util.centerline.centerline_io import load_centerlines
 
                 hemo_params = hemo_params_from_measure_meta(stage6)
                 hemo_params.update(
@@ -637,7 +637,7 @@ def load_qvtpy_qc_layers(
                         int(k): to_numpy(v) for k, v in arterial.items()
                     }
                     hemo_params["prefer_polylines"] = prefer_arterial or None
-                    from nvitk.pipes.qvtpy.util.centerline.venous_heuristics import (
+                    from nvitk.pipes.neurovasq.util.centerline.venous_heuristics import (
                         venous_name_to_label_id,
                     )
 
@@ -870,8 +870,8 @@ __all__ = [
     "find_stage7_dir",
     "load_eicab_morphometrics",
     "load_eicab_qc_layers",
-    "load_qvtpy_qc_layers",
+    "load_neurovasq_qc_layers",
     "resolve_eicab_tree",
-    "resolve_qvtpy_tree",
+    "resolve_neurovasq_tree",
     "resolve_stage6_dir",
 ]

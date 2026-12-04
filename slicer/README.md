@@ -46,7 +46,7 @@ radius / tortuosity / stenosis / enlargement → **per-label volumetry**. Output
 Centerlines are VMTK's when VMTK imports in Slicer's Python (install the **SlicerVMTK**
 extension). Otherwise the module uses the native backend, a voxel skeleton re-centred on the
 lumen, and says so in the log. Both are the vendored nvitk code, the same as stage 7 of the
-qvtpy pipeline.
+neurovasq pipeline.
 
 **Does not import nvitk.** Like Mouse TOF CoW, compute lives under
 `MouseTOFMorphometrics/MouseTOFMorphometricsLib/` — nvitk's install requirements (antspyx,

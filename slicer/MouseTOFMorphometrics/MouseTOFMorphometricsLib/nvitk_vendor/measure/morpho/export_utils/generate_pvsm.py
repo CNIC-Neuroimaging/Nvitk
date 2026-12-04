@@ -128,7 +128,7 @@ def main():
     if not CASE_DIR:
         raise SystemExit(
             "Set GENERATE_PVSM_CASE_DIR or CASE_DIR to a stage7 output folder "
-            "(<output_root>/<subject>/qvtpy/stage7_morphometrics/)."
+            "(<output_root>/<subject>/neurovasq/stage7_morphometrics/)."
         )
     case_dir = os.path.abspath(CASE_DIR)
     if not os.path.isdir(case_dir):

@@ -15,14 +15,14 @@ the two newer scenes.
 
 | animation | scene | data |
 | --- | --- | --- |
-| distal vessel expansion (`blood_flood`, qvtpy stage 4) | `BloodFloodDistalExpansion` | synthetic phantom |
+| distal vessel expansion (`blood_flood`, neurovasq stage 4) | `BloodFloodDistalExpansion` | synthetic phantom |
 | ICA siphon correction (`nvitk.morphology.siphon_cut`) | `SiphonMinCut` | PESA13727025, right ICA |
-| eICAB post-process (qvtpy stage 1) | `EicabPostProcess` | PESA10061584 |
+| eICAB post-process (neurovasq stage 1) | `EicabPostProcess` | PESA10061584 |
 
 The two newer `.npz` files hold display blocks and small voxel sets derived from those subjects'
 eICAB masks (no image volume, no identifiers beyond the subject id).
 
-## Dense GPU animations (eICAB, morphometrics, qvtpy pipeline, hemodynamics)
+## Dense GPU animations (eICAB, morphometrics, neurovasq pipeline, hemodynamics)
 
 Four outreach animations of the TOF morphometrics and 4D-flow hemodynamics pipelines, on the
 **stenosis example** (`/home/imarcoss/placeholder/animations/stenosis example`, PESA1108809: a 26 %
@@ -38,22 +38,22 @@ cross-section maps and ray-marched MIPs of the TOF / 4D-flow angiograms, at a fe
 | --- | --- | --- |
 | `eicab_full` | `EicabFull` | TOF MIP → eICAB's circle-of-Willis labels in their box → the post-process: half-maximum re-segmentation (the mask peels from the outside in; the AChAs go with it), ICAs to the floor along the minimum-cost paths, the distal growth (Frangi tree, competing fronts in arrival order, written as A2 / M2), then quickly on one isolated ICA (fetal example) the siphon min-cut (loop, pretess, bridge / contact, cost field, opened ring, cut, β₁ 1 → 0), WB_pp vs CW_pp |
 | `morpho` | `TofMorphometrics` | stage 7 in general: voxels → a surface per vessel as points + wireframe (close-up on the ICA) → VMTK centerlines → the two radii along the LICA (inscribed sphere rolling, six cross-sections with their 36 rays, live profile) → length / tortuosity / curvature / siphon mask → the stenosis on its path with the robust reference ±20 % band → circle-of-Willis variants (fetal example) → per-vessel table |
-| `qvtpy_pipeline` | `QvtpyPipeline` | stages 2-5: TOF and 4D-flow angiograms misaligned → the rigid FLIRT transform applied gradually → the labels in the 4D-flow grid with their centerlines and the named sinuses → stage 4: local threshold, trunk region growing, the blood flood (tree + watershed wave), siphon cut → stage 5 LOC planes |
+| `neurovasq_pipeline` | `NeuroVasQPipeline` | stages 2-5: TOF and 4D-flow angiograms misaligned → the rigid FLIRT transform applied gradually → the labels in the 4D-flow grid with their centerlines and the named sinuses → stage 4: local threshold, trunk region growing, the blood flood (tree + watershed wave), siphon cut → stage 5 LOC planes |
 | `hemo` | `FlowHemodynamics` | stage 6 in general: velocity arrows pulsing through the cardiac cycle (cardiac clock) → particle pathlines → one LOC: live through-plane speed map + arrows, Q(t), PI / RI → all LOCs + mean-flow chart → dense stations coloured by PI, quality gate, PITC fit → the pulse wave travelling along the left ICA tree, beside its PWV plot: each station's cross-correlation delay vs distance (quality-excluded grey, MAD outliers open) and the area-weighted fit `pwv_fielding_m_s` |
 
-The stenosis example ships only its `eicab/` outputs. The qvtpy stages 2-6 were run locally for
-the animations (`python -m nvitk.pipes.qvtpy.run --stages stage2,stage3,stage4,stage5,stage6
+The stenosis example ships only its `eicab/` outputs. The neurovasq stages 2-6 were run locally for
+the animations (`python -m nvitk.pipes.neurovasq.run --stages stage2,stage3,stage4,stage5,stage6
 --subjects PESA1108809 --nifti-root ~/DATA/PESA-Brain/Morphometrics/DATA --output-root <scratch>
 --submit local --backend cpu`, with the example's `eicab/` copied under `<scratch>/PESA1108809/`),
 and the pipeline / hemodynamics precomputes take a `--root` holding `eicab/`, `4DFlow/` and
-`qvtpy/stage*` (symlinks are fine).
+`neurovasq/stage*` (symlinks are fine).
 
 Shared modules: `gl_render.py` (headless moderngl/EGL renderer: instanced cubes, spheres and
 arrows, meshes, tubes revealed along their length, textured quads, volume MIP; opaque first, then
 translucent geometry sorted back-to-front), `gl_scene.py` (`GLScene`: a manim `Scene` whose
 camera background is the GPU frame, orbit camera, `voxel_transition` with delayed waves and glow,
 3D-anchored labels, the same captions and `--no-text` behaviour as `CaptionScene`), and
-`vessel_palette.py` (eICAB and qvtpy label colours, ramps).
+`vessel_palette.py` (eICAB and neurovasq label colours, ramps).
 
 What each precompute runs (nvitk environment; `PYTHONPATH=src` if the env holds a packaged nvitk):
 
@@ -65,7 +65,7 @@ What each precompute runs (nvitk environment; `PYTHONPATH=src` if the env holds 
   VMTK, cached in `--morpho-dir`), surfaces, point tables, six LICA cross-sections cut as
   `compute_cross_section_radius` cuts them (their ray-median radii match the point table), the
   most severe stenosis; and the variants subject (`--variants-mask`, `--variants-morpho-dir`).
-- `qvtpy_pipeline_precompute.py`: the FLIRT matrix as a world transform
+- `neurovasq_pipeline_precompute.py`: the FLIRT matrix as a world transform
   (`flirt_matrix_to_world`), stage 3's outputs, and `build_seg_4dflow_local` re-run with the
   example's own settings, recorded per step (it reproduces the shipped `seg_4dflow` exactly).
 - `hemo_precompute.py`: velocities via `velocity_mm_s_from_phases`, `measure_loc_row` per LOC
@@ -80,7 +80,7 @@ What each precompute runs (nvitk environment; `PYTHONPATH=src` if the env holds 
 python scripts/anim/eicab_full_precompute.py -o scripts/anim/eicab_full_stages.npz        # ~1 min
 python scripts/anim/morpho_precompute.py -o scripts/anim/morpho_stages.npz --morpho-dir /tmp/morpho_sten \
     --variants-morpho-dir /tmp/morpho_fetal
-python scripts/anim/qvtpy_pipeline_precompute.py -o scripts/anim/qvtpy_pipeline_stages.npz --root <root>  # ~1 min
+python scripts/anim/neurovasq_pipeline_precompute.py -o scripts/anim/neurovasq_pipeline_stages.npz --root <root>  # ~1 min
 python scripts/anim/hemo_precompute.py -o scripts/anim/hemo_stages.npz --root <root>                     # ~1 min
 
 # manim environment (needs moderngl and an EGL-capable GPU driver)
@@ -88,7 +88,7 @@ EF_FAST=1 python scripts/anim/eicab_full_manim.py -ql --fps 15      # preview, ~
 python scripts/anim/eicab_full_manim.py -qh --fps 30                # 1080p -> eicab_full.mp4
 python scripts/anim/eicab_full_manim.py -qk --fps 30                # 4K
 python scripts/anim/morpho_manim.py -qh --fps 30                    # -> tof_morphometrics.mp4
-python scripts/anim/qvtpy_pipeline_manim.py -qh --fps 30            # -> qvtpy_pipeline.mp4
+python scripts/anim/neurovasq_pipeline_manim.py -qh --fps 30            # -> neurovasq_pipeline.mp4
 python scripts/anim/hemo_manim.py -qh --fps 30                      # -> flow_hemodynamics.mp4
 ```
 

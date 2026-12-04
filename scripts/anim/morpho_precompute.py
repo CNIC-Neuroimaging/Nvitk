@@ -1,4 +1,4 @@
-"""Precompute the TOF morphometrics (qvtpy stage 7) of the example subject for ``morpho_manim.py``.
+"""Precompute the TOF morphometrics (neurovasq stage 7) of the example subject for ``morpho_manim.py``.
 
 Runs :func:`nvitk.measure.morphometrics.run_morphometrics_case` on the post-processed eICAB mask
 (``TOF_eICAB_WB_pp``, as stage 7 does: eICAB topology, profile ``eicab_cw``, VMTK centerlines)

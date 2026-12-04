@@ -4,7 +4,7 @@ The morphometrics algorithm modules under ``measure/`` and ``morphology/`` are
 **copied verbatim** from the nvitk source tree by ``vendor_sync.py``; the only
 transformation is rewriting the root package name ``nvitk`` -> ``nvitk_vendor``,
 so the vendored code stays numerically identical to what the napari GUI and the
-qvtpy stage-7 pipeline run.
+neurovasq stage-7 pipeline run.
 
 ``core/`` and the small ``morphology`` helpers (``binary``, ``components``) are
 **hand-written** NumPy-only stand-ins for nvitk's backend/logging layer, which

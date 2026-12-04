@@ -13,7 +13,6 @@ from nvitk.morphology import compute_centerlines
 from nvitk.morphology.centerline import centerline_tangents
 from nvitk.viz.centerline_pick import (
     CenterlinePick,
-    choose_plane_normal_sense,
     frame_from_tangent,
     pick_centerline,
     refine_pick_to_vertex_if_closer,
@@ -24,6 +23,7 @@ from nvitk.viz.centerline_pick import (
 )
 
 from nvitk.gui.core.spatial import (
+    layer_affine,
     layer_spatial_kwargs,
     layer_spacing,
     world_to_data_coords,
@@ -44,10 +44,25 @@ XS_PLANE = "Cross-section plane (xs)"
 XS_NORMAL = "Cross-section normal (xs)"
 XS_TANGENT = "Tangent segment (xs)"
 XS_SEG = "Vessel seg (xs)"
+XS_FLOW_DIRECTION = "Flow direction (xs)"
+XS_PLANE_FLOW = "Plane flow vectors (xs)"
 XS_OVERLAY_META = "nvitk_vessel_xs_overlay"
 
 _XS_COLOR_SELECTED = "red"
 _XS_COLOR_TANGENT_NEIGHBOR = "lime"
+
+#: Station arrow colours, matching the waveform curves of the dock (selected / -offset / +offset).
+_STATION_COLOR_SELECTED = "#3d7be0"
+_STATION_COLOR_BEFORE = "#d62728"
+_STATION_COLOR_AFTER = "#2ca02c"
+#: Arrows of labels without a flow convention (oriented by centerline order only).
+_UNORIENTED_RGBA = (0.62, 0.62, 0.62, 1.0)
+#: Plane-vector colours: antegrade (along the oriented normal) and reversed.
+_PLANE_POS_RGB = np.array([0.90, 0.20, 0.17])
+_PLANE_NEG_RGB = np.array([0.17, 0.45, 0.95])
+_PLANE_ZERO_RGB = np.array([0.88, 0.88, 0.88])
+#: Most arrows drawn on one plane (the lumen is subsampled on a regular grid above this).
+_PLANE_MAX_VECTORS = 220
 
 _TAB10 = (
     "#1f77b4",
@@ -61,6 +76,14 @@ _TAB10 = (
     "#bcbd22",
     "#17becf",
 )
+
+
+def _busy_cursor() -> Any:
+    """A wait cursor for the dock while a one-off overlay is computed."""
+    from qtpy.QtCore import Qt
+    from qtpy.QtGui import QCursor
+
+    return QCursor(Qt.CursorShape.WaitCursor)
 
 
 def _remove_layers_named(viewer: Any, names: set[str]) -> None:
@@ -232,24 +255,213 @@ def _arrow_chevrons(
     )
 
 
-def _tangent_display_paths_data(
+def _station_arrow_paths(
     center_vox: np.ndarray,
     tangent: np.ndarray,
     *,
-    reference_layer: Any,
-    radius_vox: float,
+    half_length_vox: float,
 ) -> list[np.ndarray]:
-    """Extended tangent line plus arrowheads at both ends (data coordinates)."""
+    """One-way arrow through *center_vox* pointing along the (oriented) *tangent*: the shaft runs
+    from a little behind the station to *half_length_vox* ahead, with a chevron at the head."""
     c = to_numpy(center_vox).astype(np.float64).reshape(3)
     t = unit_vector(to_numpy(tangent).astype(np.float64).reshape(3))
-    half_len = _tangent_display_half_length_vox(reference_layer, radius_vox)
-    arrow_size = max(0.6, half_len * 0.22)
-    start = c - half_len * t
-    end = c + half_len * t
-    main = np.stack([start, end], axis=0).astype(np.float32)
-    a1, a2 = _arrow_chevrons(end, t, size_vox=arrow_size)
-    b1, b2 = _arrow_chevrons(start, -t, size_vox=arrow_size)
-    return [main, a1, a2, b1, b2]
+    h = float(half_length_vox)
+    start = c - 0.45 * h * t
+    end = c + h * t
+    a1, a2 = _arrow_chevrons(end, t, size_vox=max(0.6, h * 0.3))
+    return [np.stack([start, end], axis=0).astype(np.float32), a1, a2]
+
+
+def make_flow_direction(
+    segmentation: np.ndarray | None,
+    voxel_spacing: tuple[float, float, float],
+    reference_layer: Any,
+) -> Any:
+    """The stage-6 :class:`~nvitk.pipes.neurovasq.util.hemodynamics.flow_direction.FlowDirection` for
+    this mask (neurovasq label conventions), with the reference layer's voxel -> world affine."""
+    from nvitk.pipes.neurovasq.util.hemodynamics.flow_direction import FlowDirection
+
+    try:
+        affine = layer_affine(reference_layer)
+    except Exception:  # noqa: BLE001 (no affine: image axes taken as RAS)
+        affine = None
+    return FlowDirection(segmentation, voxel_spacing, affine)
+
+
+def orient_station(
+    direction: Any,
+    volume_label_id: int,
+    center_vox: np.ndarray,
+    tangent: np.ndarray,
+) -> tuple[np.ndarray, Any]:
+    """*tangent* oriented the way positive flow is counted in vessel *volume_label_id* (stage 6),
+    plus the :class:`OrientedTangent` record (``None`` when nothing could orient it, in which case
+    the centerline order is kept)."""
+    t = unit_vector(to_numpy(tangent).astype(np.float64).reshape(3))
+    if direction is None:
+        return t, None
+    try:
+        rec = direction.orient(int(volume_label_id), center_vox, t)
+    except Exception:  # noqa: BLE001 (display aid: fall back to centerline order)
+        return t, None
+    return np.asarray(rec.tangent, dtype=np.float64).reshape(3), rec
+
+
+def _vessel_label_name(label_id: int) -> str:
+    """neurovasq vessel name for *label_id*, else the bare number."""
+    try:
+        from nvitk.pipes.neurovasq.labels import neurovasq_vessel_name
+
+        name = str(neurovasq_vessel_name(int(label_id)))
+        return str(int(label_id)) if "UNKNOWN" in name else name
+    except Exception:  # noqa: BLE001
+        return str(int(label_id))
+
+
+def flow_convention_text(record: Any) -> str:
+    """One line saying which way positive flow points, from an :class:`OrientedTangent`."""
+    if record is None or str(getattr(record, "basis", "none")) == "none":
+        return "+ flow = centerline order (no convention for this label)"
+    mode, _, rest = str(record.convention).partition(":")
+    ids = [int(x) for x in rest.split(",") if x.strip().lstrip("-").isdigit()]
+    names = ", ".join(_vessel_label_name(i) for i in ids)
+    if mode == "inlet":
+        text = "away from its inferior inlet"
+    elif mode == "axis":
+        text = f"towards {rest}"
+    elif mode == "toward":
+        text = f"towards {names}"
+    else:
+        text = f"away from {names}"
+    return f"+ flow = {text} ({record.basis})"
+
+
+def flow_direction_vectors(
+    centerlines: Mapping[int, np.ndarray],
+    volume_label_by_key: Mapping[int, int],
+    direction: Any,
+    voxel_spacing: tuple[float, float, float],
+    *,
+    step_mm: float = 3.0,
+    arrow_mm: float = 2.5,
+    k_half: int = 2,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Oriented flow-direction glyphs along every centerline.
+
+    Every ~*step_mm* along each polyline the tangent (``k_half`` central differences, as stage 6)
+    is oriented with *direction*, exactly like a measuring plane there would be. Returns Napari
+    vectors data ``(N, 2, 3)`` in voxel coordinates (arrow *arrow_mm* long in world space), the
+    centerline key of each arrow, and whether a flow convention oriented it (else: polyline order).
+    """
+    sp = np.asarray(voxel_spacing, dtype=np.float64).reshape(3)
+    rows: list[np.ndarray] = []
+    keys: list[int] = []
+    oriented: list[bool] = []
+    for key in sorted(int(k) for k in centerlines.keys()):
+        pts = to_numpy(centerlines[key]).astype(np.float64).reshape(-1, 3)
+        if pts.shape[0] < 2:
+            continue
+        seg_mm = np.linalg.norm(np.diff(pts, axis=0) * sp, axis=1)
+        mean_mm = float(np.mean(seg_mm)) if seg_mm.size else 1.0
+        stride = max(1, int(round(float(step_mm) / max(mean_mm, 1e-3))))
+        tangents = to_numpy(centerline_tangents(pts, k_half=int(k_half))).astype(np.float64)
+        lid = int(volume_label_by_key.get(key, key))
+        idx = list(range(stride // 2, pts.shape[0], stride)) or [pts.shape[0] // 2]
+        for i in idx:
+            t, rec = orient_station(direction, lid, pts[i], tangents[i])
+            t_mm = t * sp
+            n = float(np.linalg.norm(t_mm))
+            if n < 1e-9:
+                continue
+            proj = (t_mm / n) * float(arrow_mm) / sp
+            tail = pts[i] - 0.5 * proj
+            rows.append(np.stack([tail, proj], axis=0))
+            keys.append(int(key))
+            oriented.append(rec is not None and str(rec.basis) != "none")
+    if not rows:
+        return np.zeros((0, 2, 3)), np.zeros(0, dtype=np.int32), np.zeros(0, dtype=bool)
+    return np.asarray(rows), np.asarray(keys, dtype=np.int32), np.asarray(oriented, dtype=bool)
+
+
+def plane_flow_samples(
+    vx: Any,
+    vy: Any,
+    vz: Any,
+    result: Any,
+    *,
+    max_vectors: int = _PLANE_MAX_VECTORS,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Through-plane velocity on the measured lumen of one cross-section, every cardiac frame.
+
+    The lumen (``result.mask_2d``) is subsampled on a regular plane grid to at most
+    *max_vectors* points, and each is sampled (trilinear, as stage 6) along the plane's oriented
+    normal. Returns the sample positions ``(N, 3)`` (voxels), the signed velocities ``(T, N)``
+    in mm/s, and the unit normal in millimetres.
+    """
+    from scipy import ndimage as ndi
+
+    from nvitk.transform.oblique import oblique_plane_coords
+
+    mask = np.asarray(to_numpy(result.mask_2d), dtype=bool)
+    nt = int(getattr(vx, "shape", (0, 0, 0, 0))[3]) if getattr(vx, "ndim", 0) == 4 else 0
+    empty = (np.zeros((0, 3)), np.zeros((max(nt, 1), 0)), np.zeros(3))
+    if nt == 0 or not mask.any():
+        return empty
+    plane = oblique_plane_coords(
+        result.center_xyz, result.u, result.v,
+        radius_vox=float(result.radius_vox), res=int(result.plane_res),
+    )
+    coords = np.asarray(to_numpy(plane.coords), dtype=np.float64)
+    if coords.shape[1:] != mask.shape:
+        return empty
+    stride = max(1, int(np.ceil(np.sqrt(mask.sum() / float(max(1, max_vectors))))))
+    grid = np.zeros_like(mask)
+    grid[stride // 2 :: stride, stride // 2 :: stride] = True
+    sel = mask & grid
+    if not sel.any():
+        sel = mask
+    pts = coords[:, sel]  # (3, N)
+    normal = result.normal_mm if result.normal_mm is not None else result.tangent
+    n_hat = np.asarray(to_numpy(normal), dtype=np.float64).reshape(3)
+    n_hat = n_hat / (float(np.linalg.norm(n_hat)) + 1e-12)
+    vel = np.empty((nt, pts.shape[1]), dtype=np.float64)
+    for t in range(nt):
+        acc = np.zeros(pts.shape[1], dtype=np.float64)
+        for comp, w in ((vx, n_hat[0]), (vy, n_hat[1]), (vz, n_hat[2])):
+            frame = np.asarray(to_numpy(comp[..., t]), dtype=np.float64)
+            acc += float(w) * ndi.map_coordinates(frame, pts, order=1, mode="constant", cval=0.0)
+        vel[t] = acc
+    return pts.T.copy(), vel, n_hat
+
+
+def plane_flow_frame(
+    positions: np.ndarray,
+    velocities: np.ndarray,
+    normal_mm: np.ndarray,
+    voxel_spacing: tuple[float, float, float],
+    frame: int,
+    *,
+    vref_mm_s: float,
+    max_arrow_mm: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Napari vectors data ``(N, 2, 3)`` and RGBA colours for cardiac *frame*.
+
+    Each arrow lies along the oriented plane normal, signed and scaled by its through-plane
+    velocity (``vref_mm_s`` -> ``max_arrow_mm``), so reversed flow points back through the plane;
+    colour runs grey (still) -> red (antegrade) / blue (reversed).
+    """
+    sp = np.asarray(voxel_spacing, dtype=np.float64).reshape(3)
+    nt = int(velocities.shape[0])
+    v = velocities[int(frame) % max(nt, 1)] if nt else np.zeros(positions.shape[0])
+    s = np.clip(v / max(float(vref_mm_s), 1e-6), -1.0, 1.0)
+    d_vox = np.asarray(normal_mm, dtype=np.float64).reshape(3) / sp
+    proj = s[:, None] * float(max_arrow_mm) * d_vox[None, :]
+    a = np.abs(s)[:, None]
+    rgb = np.where(s[:, None] >= 0.0, _PLANE_POS_RGB[None, :], _PLANE_NEG_RGB[None, :])
+    rgb = (1.0 - a) * _PLANE_ZERO_RGB[None, :] + a * rgb
+    rgba = np.concatenate([rgb, np.ones((rgb.shape[0], 1))], axis=1)
+    data = np.stack([positions.astype(np.float64), proj], axis=1)
+    return data, rgba
 
 
 def _centerlines_layer_visible(centerlines_layer: Any | None) -> bool:
@@ -321,7 +533,7 @@ def centerlines_dict_from_arterial_branches(
     centerlines
         Synthetic int key -> polyline (exact stage polylines, not re-extracted).
     volume_label_by_key
-        Synthetic key -> parent qvtpy seg label (for plane label constraints).
+        Synthetic key -> parent neurovasq seg label (for plane label constraints).
     branch_name_by_key
         Synthetic key -> branch name (``LMCA-M2a``, ...).
     """
@@ -356,7 +568,7 @@ def append_venous_centerlines(
     """
     if not venous:
         return 0
-    from nvitk.pipes.qvtpy.util.centerline.venous_heuristics import venous_name_to_label_id
+    from nvitk.pipes.neurovasq.util.centerline.venous_heuristics import venous_name_to_label_id
 
     key = (max(centerlines.keys()) + 1) if centerlines else 1
     n_added = 0
@@ -555,6 +767,12 @@ def shutdown_vessel_cross_sections(app_state: dict[str, Any]) -> None:
     session = app_state.pop("vessel_xs", None)
     if not isinstance(session, dict):
         return
+    runtime = session.get("runtime")
+    if isinstance(runtime, dict) and callable(runtime.get("stop_playback")):
+        try:
+            runtime["stop_playback"]()
+        except Exception:  # noqa: BLE001
+            pass
     viewer = session.get("viewer")
     cb = session.get("callback")
     intensity_layer = session.get("intensity_layer")
@@ -624,7 +842,11 @@ def _flow_at_pose(
     offset: int,
     index: int,
 ) -> dict[str, Any] | None:
-    """One flow-waveform entry at an exact center/tangent pose (stage-6-compatible sampling)."""
+    """One flow-waveform entry at an exact center/tangent pose (stage-6-compatible sampling).
+
+    *tangent* must already be oriented (:func:`orient_station`): the flow is **signed** along it,
+    as stage 6 measures since the absolute value was dropped, so a reversal stays negative.
+    """
     vx = state.get("vx")
     vy = state.get("vy")
     vz = state.get("vz")
@@ -660,10 +882,13 @@ def _flow_at_pose(
     vel_ts = masked_plane_velocity_series(
         vx, vy, vz, cs, plane_interp_order=p["plane_interp_order"],
     )
-    flow_ts = np.abs(flow_pulsatile_ml_s(vel_ts, cs.area_mm2))
+    flow_ts = flow_pulsatile_ml_s(vel_ts, cs.area_mm2)
     return {
         "offset": int(offset),
         "index": int(index),
+        "center": np.asarray(to_numpy(center), dtype=np.float64).reshape(3),
+        "tangent": np.asarray(to_numpy(tangent), dtype=np.float64).reshape(3),
+        "cs": cs,
         "flow_ml_s": to_numpy(flow_ts),
         "mean_flow_ml_min": float(mean_flow_ml_min(flow_ts)),
         "area_mm2": float(cs.area_mm2),
@@ -679,9 +904,11 @@ def _neighbor_flow_waveforms(
 ) -> list[dict[str, Any]]:
     """Flow Q(t) at the picked station and up to ±2 neighbors along the centerline.
 
-    Each entry carries the pulsatile series in ml/s plus its cardiac time-averaged
-    magnitude in **mL/min** (``mean_flow_ml_min``), the unit the panel reports and
-    the one the DB / literature bands use.
+    Each entry carries the signed pulsatile series in ml/s plus its cardiac time-averaged
+    value in **mL/min** (``mean_flow_ml_min``), the unit the panel reports and the one the
+    DB / literature bands use. Every station's tangent is oriented by the vessel's flow
+    convention first (``state["direction"]``, the stage-6 rules), and returned with its
+    center for the 3D arrows.
 
     When *loc* is set (QC tab with ``locs.csv``), offset 0 uses the **exact** stage-5
     LOC center + saved tangent: the same pose stage 6 wrote into ``loc_measurements.csv``.
@@ -707,10 +934,11 @@ def _neighbor_flow_waveforms(
         pts = centerlines.get(int(cl_key))
         vol_lid = int(loc.vessel_id or volume_label_by_key.get(int(cl_key), cl_key))
         out: list[dict[str, Any]] = []
-        # Exact LOC pose for the selected station.
+        # Exact LOC pose for the selected station, oriented as stage 6 orients it.
+        loc_t, _rec = orient_station(state.get("direction"), vol_lid, loc.center, loc.tangent)
         selected = _flow_at_pose(
             loc.center,
-            loc.tangent,
+            loc_t,
             state=state,
             volume_label_id=vol_lid,
             offset=0,
@@ -725,9 +953,10 @@ def _neighbor_flow_waveforms(
             idx = int(cl_idx) + int(offset)
             if idx < 0 or idx >= pts.shape[0]:
                 continue
+            t_i, _rec = orient_station(state.get("direction"), vol_lid, pts[idx], tangents[idx])
             entry = _flow_at_pose(
                 pts[idx],
-                tangents[idx],
+                t_i,
                 state=state,
                 volume_label_id=vol_lid,
                 offset=offset,
@@ -748,9 +977,10 @@ def _neighbor_flow_waveforms(
         idx = int(pick.index) + int(offset)
         if idx < 0 or idx >= pts.shape[0]:
             continue
+        t_i, _rec = orient_station(state.get("direction"), vol_lid, pts[idx], tangents[idx])
         entry = _flow_at_pose(
             pts[idx],
-            tangents[idx],
+            t_i,
             state=state,
             volume_label_id=vol_lid,
             offset=offset,
@@ -855,7 +1085,10 @@ def install_vessel_cross_sections(
     if not centerlines:
         raise ValueError("No centerlines found (check centerline mask labels and min length).")
 
-    names = {XS_CENTERLINES, XS_CL_POINTS, XS_PICK, XS_PLANE, XS_NORMAL, XS_TANGENT, XS_SEG}
+    names = {
+        XS_CENTERLINES, XS_CL_POINTS, XS_PICK, XS_PLANE, XS_NORMAL, XS_TANGENT, XS_SEG,
+        XS_FLOW_DIRECTION, XS_PLANE_FLOW,
+    }
     _remove_layers_named(viewer, names)
 
     centerlines_layer = _add_centerline_paths(
@@ -887,8 +1120,11 @@ def install_vessel_cross_sections(
     edge_w = _overlay_edge_width(intensity_layer)
 
     panel = CrossSectionPanel()
+    panel.set_flow_available(vx is not None and vy is not None and vz is not None)
     dock = attach_cross_section_dock(viewer, panel)
     voxel_sp = _voxel_spacing(intensity_layer)
+    # Mutable pieces shared with the session record (app_state keeps a shallow copy of `state`).
+    runtime: dict[str, Any] = {"selected_cs": None, "plane": None, "phase": 0, "dims_cb": None}
 
     state: dict[str, Any] = {
         "cd": cd,
@@ -917,6 +1153,9 @@ def install_vessel_cross_sections(
         "centerlines_layer": centerlines_layer,
         "centerline_mask": centerline_mask,
         "branch_names": sorted(branch_name_by_key.values()),
+        # Stage-6 flow-direction conventions for this mask (neurovasq labels); orients every plane.
+        "direction": make_flow_direction(segmentation, voxel_sp, intensity_layer),
+        "runtime": runtime,
     }
 
     def _update_plane_and_normal(pick: CenterlinePick, tangent: np.ndarray) -> None:
@@ -967,9 +1206,13 @@ def install_vessel_cross_sections(
         else:
             normal_layer.data = [normal_data]
 
-    def _update_tangent_visual(pick: CenterlinePick, tangent: np.ndarray) -> None:
-        """Highlight the picked centerline point and its tangent-window neighbors, and create/update
-        the arrowed tangent-line overlay for the current *pick*/*tangent*."""
+    def _update_tangent_visual(
+        pick: CenterlinePick,
+        stations: Sequence[tuple[np.ndarray, np.ndarray, int]],
+    ) -> None:
+        """Highlight the picked centerline point and its tangent-window neighbors, and draw one
+        flow-direction arrow per measured station (*stations* = ``(center, oriented tangent,
+        offset)``), coloured like that station's waveform in the dock."""
         nonlocal tangent_layer
         cl_layer = state.get("cl_points_layer")
         point_labels = state.get("cl_point_labels")
@@ -987,16 +1230,26 @@ def install_vessel_cross_sections(
                 window=p["centerline_window"],
                 label_colors=label_colors,
             )
-        tang_paths = _tangent_display_paths_data(
-            pick.point,
-            tangent,
-            reference_layer=intensity_layer,
-            radius_vox=p["radius_vox"],
-        )
+        half_len = _tangent_display_half_length_vox(intensity_layer, p["radius_vox"])
+        tang_paths: list[np.ndarray] = []
+        tang_colors: list[str] = []
+        for center_i, tangent_i, offset_i in stations:
+            sel = int(offset_i) == 0
+            color = (
+                _STATION_COLOR_SELECTED if sel
+                else (_STATION_COLOR_BEFORE if int(offset_i) < 0 else _STATION_COLOR_AFTER)
+            )
+            paths = _station_arrow_paths(
+                center_i, tangent_i, half_length_vox=half_len * (1.0 if sel else 0.6)
+            )
+            tang_paths.extend(paths)
+            tang_colors.extend([color] * len(paths))
+        if not tang_paths:
+            return
         tang_edge_w = edge_w * 2.0
         shape_kwargs = {
             "shape_type": "path",
-            "edge_color": "red",
+            "edge_color": tang_colors,
             "edge_width": tang_edge_w,
             "name": XS_TANGENT,
             "metadata": _overlay_metadata(),
@@ -1011,6 +1264,7 @@ def install_vessel_cross_sections(
             state["tangent_layer"] = tangent_layer
         else:
             tangent_layer.data = tang_paths
+            tangent_layer.edge_color = tang_colors
             tangent_layer.edge_width = tang_edge_w
 
     def _apply_pick(
@@ -1047,16 +1301,12 @@ def install_vessel_cross_sections(
                 pick.index,
                 window=p["centerline_window"],
             )
-            tang = choose_plane_normal_sense(
-                tang,
-                pick.point,
-                click_xyz,
-                centerline_pts=pts,
-                index=pick.index,
-            )
             vol_lid = int(volume_label_by_key.get(int(pick.label), pick.label))
             branch_name = str(branch_name_by_key.get(int(pick.label), pick.label))
             title_extra = ""
+        # The plane normal points the way positive flow is counted in this vessel (stage-6
+        # conventions), not towards the click: the arrow drawn in 3D is the measured direction.
+        tang, orient_rec = orient_station(state.get("direction"), vol_lid, center, tang)
         try:
             # Prefer the same cross_section_at_loc path used for flow so the
             # displayed mask/area matches the Q̄ readout.
@@ -1102,7 +1352,6 @@ def install_vessel_cross_sections(
 
         pick_layer.data = np.asarray(pick.point, dtype=np.float64).reshape(1, 3)
         _update_plane_and_normal(pick, tang)
-        _update_tangent_visual(pick, tang)
 
         intensity_2d = result.intensity_2d
         if intensity_2d is None or int(getattr(np.asarray(intensity_2d), "ndim", 0)) != 2:
@@ -1124,18 +1373,199 @@ def install_vessel_cross_sections(
         )
         title = (
             f"{branch_name}  {idx_txt}{title_extra}\n"
-            f"area {result.area_mm2:.2f} mm²  circularity {result.circularity:.3f}"
+            f"area {result.area_mm2:.2f} mm²  circularity {result.circularity:.3f}\n"
+            f"{flow_convention_text(orient_rec)}"
         )
         waveforms = _neighbor_flow_waveforms(
             pick, centerlines, state, loc=loc,
         )
+        stations = [
+            (w["center"], w["tangent"], int(w.get("offset", 0)))
+            for w in waveforms
+            if "center" in w and "tangent" in w
+        ]
+        if not any(int(o) == 0 for _c, _t, o in stations):
+            stations.append((center, tang, 0))
+        _update_tangent_visual(pick, stations)
+        selected_cs = next(
+            (w.get("cs") for w in waveforms if int(w.get("offset", 0)) == 0 and w.get("cs") is not None),
+            result,
+        )
+        runtime["selected_cs"] = selected_cs
         panel.show_slice(intensity_2d, result.mask_2d, title=title, waveforms=waveforms)
+        if panel.is_plane_vectors_shown():
+            _show_plane_vectors(True)
         if dock is not None:
             try:
                 dock.show()
                 dock.raise_()
             except Exception:
                 pass
+
+    def _show_flow_direction(on: bool) -> None:
+        """Add (computing once) or remove the oriented flow-direction arrows of every vessel."""
+        _remove_layers_named(viewer, {XS_FLOW_DIRECTION})
+        if not on:
+            return
+        data = runtime.get("direction_vectors")
+        if data is None:
+            panel.setCursor(_busy_cursor())
+            try:
+                data = flow_direction_vectors(
+                    centerlines, volume_label_by_key, state.get("direction"), voxel_sp,
+                    arrow_mm=max(1.5, 3.2 * float(min(voxel_sp))),
+                )
+            finally:
+                panel.unsetCursor()
+            runtime["direction_vectors"] = data
+        vectors, keys, oriented = data
+        if vectors.shape[0] == 0:
+            return
+        from matplotlib.colors import to_rgba
+
+        colors = np.asarray([
+            to_rgba(cl_label_colors.get(int(k), "#ffffff")) if bool(o) else _UNORIENTED_RGBA
+            for k, o in zip(keys, oriented)
+        ], dtype=np.float64)
+        layer = viewer.add_vectors(
+            vectors,
+            name=XS_FLOW_DIRECTION,
+            vector_style="arrow",
+            edge_width=edge_w * 1.6,
+            length=1.0,
+            edge_color=colors,
+            metadata=_overlay_metadata(),
+            **_overlay_spatial_kwargs(intensity_layer),
+        )
+        _configure_overlay_shapes_layer(layer)
+        _keep_pick_target()
+
+    def _plane_frame_count() -> int:
+        """Cardiac frames of the velocity volumes (0 without them)."""
+        return int(vx.shape[3]) if vx is not None and getattr(vx, "ndim", 0) == 4 else 0
+
+    def _current_phase() -> int:
+        """Frame to draw: the time slider when a 4D phase layer drives it, else the panel clock."""
+        nt = _plane_frame_count()
+        phase_layer = runtime.get("phase_layer")
+        if phase_layer is not None and nt:
+            from nvitk.gui.viz.layers import _time_index_from_viewer
+
+            try:
+                return int(_time_index_from_viewer(viewer, phase_layer, nt))
+            except Exception:  # noqa: BLE001
+                pass
+        return int(runtime.get("phase", 0)) % max(nt, 1)
+
+    def _draw_plane_frame(*_args: Any) -> None:
+        """Push the current cardiac frame onto the plane-vector layer and the waveform marker."""
+        plane = runtime.get("plane")
+        layer = runtime.get("plane_layer")
+        if plane is None or layer is None or layer not in viewer.layers:
+            return
+        t = _current_phase()
+        data, rgba = plane_flow_frame(
+            plane["positions"], plane["velocities"], plane["normal"], voxel_sp, t,
+            vref_mm_s=plane["vref"], max_arrow_mm=plane["arrow_mm"],
+        )
+        layer.data = data
+        layer.edge_color = rgba
+        panel.set_phase_marker(t)
+
+    def _on_phase_tick() -> None:
+        """Self-driven playback step (no 4D layer on the time slider)."""
+        runtime["phase"] = (int(runtime.get("phase", 0)) + 1) % max(_plane_frame_count(), 1)
+        _draw_plane_frame()
+
+    def _stop_plane_playback() -> None:
+        """Stop the clock and the dims hook driving the plane vectors."""
+        panel.stop_phase_clock()
+        cb = runtime.pop("dims_cb", None)
+        if cb is not None:
+            try:
+                viewer.dims.events.current_step.disconnect(cb)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _show_plane_vectors(on: bool) -> None:
+        """Swap the picked plane square for animated through-plane flow vectors (or back)."""
+        _stop_plane_playback()
+        _remove_layers_named(viewer, {XS_PLANE_FLOW})
+        runtime["plane_layer"] = None
+        plane_lyr = state.get("plane_layer")
+        cs = runtime.get("selected_cs")
+        nt = _plane_frame_count()
+        if not on or cs is None or nt == 0:
+            if plane_lyr is not None:
+                plane_lyr.visible = True
+            panel.set_phase_marker(None)
+            return
+        positions, velocities, normal = plane_flow_samples(vx, vy, vz, cs)
+        if positions.shape[0] == 0:
+            if plane_lyr is not None:
+                plane_lyr.visible = True
+            return
+        vref = max(float(np.percentile(np.abs(velocities), 99.0)), 1.0)
+        runtime["plane"] = {
+            "positions": positions, "velocities": velocities, "normal": normal, "vref": vref,
+            "arrow_mm": max(1.0, 0.45 * float(cs.radius_vox) * float(min(voxel_sp))),
+        }
+        data, rgba = plane_flow_frame(
+            positions, velocities, normal, voxel_sp, _current_phase(),
+            vref_mm_s=vref, max_arrow_mm=runtime["plane"]["arrow_mm"],
+        )
+        layer = viewer.add_vectors(
+            data,
+            name=XS_PLANE_FLOW,
+            vector_style="arrow",
+            edge_width=edge_w * 1.2,
+            length=1.0,
+            edge_color=rgba,
+            metadata=_overlay_metadata(),
+            **_overlay_spatial_kwargs(intensity_layer),
+        )
+        _configure_overlay_shapes_layer(layer)
+        runtime["plane_layer"] = layer
+        if plane_lyr is not None:
+            plane_lyr.visible = False
+        # A 4D phase layer with the same frame count drives the time; else the panel plays.
+        from nvitk.gui.viz.layers import _time_axis_index_from_layer, _topmost_phase_layer
+
+        phase_layer = _topmost_phase_layer(viewer)
+        runtime["phase_layer"] = None
+        if phase_layer is not None:
+            try:
+                n_layer = int(phase_layer.data.shape[_time_axis_index_from_layer(phase_layer)])
+            except Exception:  # noqa: BLE001
+                n_layer = -1
+            if n_layer == nt:
+                runtime["phase_layer"] = phase_layer
+        if runtime["phase_layer"] is not None:
+            viewer.dims.events.current_step.connect(_draw_plane_frame)
+            runtime["dims_cb"] = _draw_plane_frame
+        else:
+            panel.start_phase_clock()
+        _draw_plane_frame()
+        _keep_pick_target()
+
+    def _keep_pick_target() -> None:
+        """New overlay layers become active in Napari: hand the selection back to the image, and
+        undo the time-slider inflation a 3D layer next to a 4D one causes."""
+        try:
+            viewer.layers.selection.active = intensity_layer
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from nvitk.gui.viz.layers import repair_time_dim_for_viewer
+
+            repair_time_dim_for_viewer(viewer)
+        except Exception:  # noqa: BLE001
+            pass
+
+    panel.flow_direction_toggled.connect(_show_flow_direction)
+    panel.plane_vectors_toggled.connect(_show_plane_vectors)
+    panel.phase_tick.connect(_on_phase_tick)
+    runtime["stop_playback"] = _stop_plane_playback
 
     def _pick_view_line_from_event(event: Any) -> tuple[np.ndarray | None, np.ndarray | None]:
         """View line in voxel space: through click, direction into the scene.
@@ -1303,7 +1733,15 @@ __all__ = [
     "XS_NORMAL",
     "XS_TANGENT",
     "XS_SEG",
+    "XS_FLOW_DIRECTION",
+    "XS_PLANE_FLOW",
     "build_centerlines_dict",
+    "flow_convention_text",
+    "flow_direction_vectors",
+    "make_flow_direction",
+    "orient_station",
+    "plane_flow_frame",
+    "plane_flow_samples",
     "centerlines_dict_from_arterial_branches",
     "append_venous_centerlines",
     "install_vessel_cross_sections",

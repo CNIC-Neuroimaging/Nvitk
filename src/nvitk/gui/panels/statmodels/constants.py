@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 # Pipeline kinds and atlases
-PIPELINE_KIND_QVTPY = "qvtpy"
+PIPELINE_KIND_NEUROVASQ = "neurovasq"
 PIPELINE_KIND_ASL = "asl"
 PIPELINE_KIND_T1 = "t1"
 PIPELINE_KIND_FLAIR = "flair"
 PIPELINE_KIND_TOF = "tof"
 
 PIPELINE_KIND_ITEMS: tuple[tuple[str, str], ...] = (
-    ("qvtpy — 4D flow hemodynamics", PIPELINE_KIND_QVTPY),
+    ("neurovasq — 4D flow hemodynamics", PIPELINE_KIND_NEUROVASQ),
     ("ASL — perfusion (CBF / ATT)", PIPELINE_KIND_ASL),
     ("T1 — volumetry", PIPELINE_KIND_T1),
     ("FLAIR — WMH", PIPELINE_KIND_FLAIR),
@@ -257,7 +257,7 @@ __all__ = [
     "PIPELINE_KIND_ASL",
     "PIPELINE_KIND_FLAIR",
     "PIPELINE_KIND_ITEMS",
-    "PIPELINE_KIND_QVTPY",
+    "PIPELINE_KIND_NEUROVASQ",
     "PIPELINE_KIND_T1",
     "PIPELINE_KIND_TOF",
     "TABLE_ROW_CAP",

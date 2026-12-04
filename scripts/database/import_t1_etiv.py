@@ -206,7 +206,7 @@ def publish_etiv(
 )
 def main(source: Path, sheet: str, dataset: Path | None, write: bool) -> None:
     """Import eTIV from the T1 volumetry export into image_measurements."""
-    from nvitk.pipes.qvtpy.stage9_autoqc import _open_repo
+    from nvitk.pipes.neurovasq.stage9_autoqc import _open_repo
 
     try:
         repo = _open_repo(dataset)

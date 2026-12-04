@@ -25,14 +25,14 @@ class ToolPreset:
 _PRESETS: dict[str, dict[str, ToolPreset]] = {
     "seg_region_grow": {
         "custom": ToolPreset("custom", "Custom", {}, "Manual seed and intensity fraction."),
-        "qvtpy_default": ToolPreset(
-            "qvtpy_default",
+        "neurovasq_default": ToolPreset(
+            "neurovasq_default",
             "Default (frac=0.45)",
             {"threshold": 0.45},
             "Moderate growth: CD above 0.45 of the seed mean.",
         ),
-        "qvtpy_explore": ToolPreset(
-            "qvtpy_explore",
+        "neurovasq_explore": ToolPreset(
+            "neurovasq_explore",
             "Explore (frac=0.25)",
             {
                 "threshold": 0.25,
@@ -41,11 +41,11 @@ _PRESETS: dict[str, dict[str, ToolPreset]] = {
             },
             "More growth for thin distal arteries (mask barrier @1, centerline barrier @3).",
         ),
-        "qvtpy_ica": ToolPreset(
-            "qvtpy_ica",
+        "neurovasq_ica": ToolPreset(
+            "neurovasq_ica",
             "ICA seed (frac=0.45)",
             {"threshold": 0.45, "seed_from_label": True},
-            "Use label id 1 (LICA) under qvtpy-4dflow mapping as seed.",
+            "Use label id 1 (LICA) under neurovasq-4dflow mapping as seed.",
         ),
     },
 }

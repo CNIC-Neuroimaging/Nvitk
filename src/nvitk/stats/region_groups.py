@@ -15,7 +15,7 @@ depending on the ``grouping`` used to build it:
 ===================================  ==========================================================
 Level shape                          Example
 ===================================  ==========================================================
-qvtpy vessel ids                     ``Left_ICA``, ``RMCA``, ``Sagital_Sinus``, ``LPCOMM``
+neurovasq vessel ids                     ``Left_ICA``, ``RMCA``, ``Sagital_Sinus``, ``LPCOMM``
 ASL vascular-8 parcels               ``left_mca_8``, ``right_pca_8``, ``watershed_0``
 ASL / T1 Desikan parcels             ``ctx-lh-superiorfrontal``, ``rh_precuneus``
 FreeSurfer subcortical structures    ``Left-Hippocampus``, ``Brain-Stem``
@@ -399,7 +399,7 @@ def region_display_panel(level: str) -> str | None:
     raw = str(level).strip()
     if not raw:
         return None
-    # qvtpy's split labels (LMCA_M1, LACA_A2, their branches LMCA_M2-a, ...) and the territory
+    # neurovasq's split labels (LMCA_M1, LACA_A2, their branches LMCA_M2-a, ...) and the territory
     # grouping's distal keys sit in their parent vessel's / territory's panel.
     raw = re.sub(r"^([LR](?:ACA|MCA|PCA))[_-]?(?:A|M|P)[12](?:-?[a-z]|-b\d+)?$", r"\1", raw,
                  flags=re.IGNORECASE)

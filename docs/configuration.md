@@ -70,7 +70,7 @@ Three independent layers:
 2. **What it says** — `sge.json` is read once and cached.
 3. **Which value wins** — per pipeline, as below.
 
-A CLI flag beats configuration. For qvtpy and pesa_health this holds under `--submit local` and
+A CLI flag beats configuration. For neurovasq and pesa_health this holds under `--submit local` and
 `--submit sge` alike (cvit and topbrain still prefer `cluster_*` under SGE):
 
 ```
@@ -79,7 +79,7 @@ A CLI flag beats configuration. For qvtpy and pesa_health this holds under `--su
 ```
 
 ```{note}
-Under `--submit sge`, `nvitk-qvtpy` only requires the `cluster_*` roots. The local layout (the
+Under `--submit sge`, `nvitk-neurovasq` only requires the `cluster_*` roots. The local layout (the
 XNAT download target) falls back to them when the `local_*` keys are unset.
 ```
 
@@ -87,7 +87,7 @@ Nothing falls back to a built-in path. An unset-but-required value raises immedi
 the key and every location searched:
 
 ```
-Required setting "pipelines.qvtpy.cluster_nifti_root" is not configured in sge.json.
+Required setting "pipelines.neurovasq.cluster_nifti_root" is not configured in sge.json.
 Looked in: $NVITK_CONFIG_DIR (…); ~/.config/nvitk/sge.json; …
 Run `nvitk-config init` to create a starter configuration, then set the key.
 ```
@@ -102,7 +102,7 @@ deleted.
 | `defaults` | Every qsub setting all pipelines start from: `sge_project`, `sge_account`, `sge_queue`, `sge_ngpu`, `sge_h_vmem`, `sge_pe_smp` |
 | `paths` | Everything: cluster source tree, container image, job-script/log/err roots, host aliases |
 | `sshfs` | How cluster storage is mounted on the workstation: `mount_root`, `extra_roots`, `reuse_existing_mounts`, `idle_ttl_seconds`, `options` |
-| `pipelines.qvtpy` | {doc}`pipelines/qvtpy` |
+| `pipelines.neurovasq` | {doc}`pipelines/neurovasq` |
 | `pipelines.pesa_health_ct_pet`, `pipelines.pesa_health_dixon`, `pipelines.pesa_health_validation` | {doc}`pipelines/pesa-health` |
 | `pipelines.topbrain` | {doc}`pipelines/topbrain` |
 | `pipelines.cvit` | {doc}`pipelines/cvit` |

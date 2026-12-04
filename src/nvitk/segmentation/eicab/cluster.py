@@ -166,7 +166,7 @@ def build_eicab_postprocess_shell_cmd(
         tof_arg = f", tof_original_path=Path({json.dumps(f'{binds.data}{rel_in.as_posix()}')})"
     py_cmd = (
         "from pathlib import Path; "
-        "from nvitk.pipes.qvtpy.util.eicab.eicab_postprocess import postprocess_eicab_directory; "
+        "from nvitk.pipes.neurovasq.util.eicab.eicab_postprocess import postprocess_eicab_directory; "
         f"postprocess_eicab_directory(Path({json.dumps(c_out)}), siphon={bool(siphon)}, distal={bool(distal)}"
         f"{tof_arg})"
     )

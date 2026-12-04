@@ -32,9 +32,9 @@ from .sqlite_index import SQLiteIndex
 from .local_dicom_assets import register_dicom_tree, upsert_dicom_assets
 from .local_nifti_assets import register_nifti_tree, upsert_nifti_assets
 from .pipeline_assets import (
-    QVTPY_PIPELINE_RESOURCES,
+    NEUROVASQ_PIPELINE_RESOURCES,
     XNAT_RESOURCE_EICAB,
-    XNAT_RESOURCE_QVTPY,
+    XNAT_RESOURCE_NEUROVASQ,
     register_local_pipeline_tree,
     upsert_local_pipeline_assets,
 )
@@ -110,9 +110,9 @@ __all__ = [
     "register_nifti_tree",
     "upsert_dicom_assets",
     "upsert_nifti_assets",
-    "QVTPY_PIPELINE_RESOURCES",
+    "NEUROVASQ_PIPELINE_RESOURCES",
     "XNAT_RESOURCE_EICAB",
-    "XNAT_RESOURCE_QVTPY",
+    "XNAT_RESOURCE_NEUROVASQ",
     "register_local_pipeline_tree",
     "upsert_local_pipeline_assets",
     "download_experiment_resource",

@@ -76,7 +76,7 @@ _ITEM_ROLE = int(Qt.UserRole) + 1
 SOURCE_XNAT = 0
 SOURCE_LOCAL = 1
 
-# Prefer these when auto-opening pipeline resource trees (eicab / qvtpy / 4dflows).
+# Prefer these when auto-opening pipeline resource trees (eicab / neurovasq / 4dflows).
 _PREFERRED_PIPELINE_NIFTI_SUBSTR = (
     "tof_resampled",
     "eicab_cw",
@@ -261,7 +261,7 @@ class _XnatDownloadWorker(ThreadWorker):
                         download_experiment_resource(
                             experiment, resource_label, target
                         )
-                        # Pipeline resources (eicab / qvtpy / 4dflows) are NIfTI trees.
+                        # Pipeline resources (eicab / neurovasq / 4dflows) are NIfTI trees.
                         opened_dirs.append({"path": target, "format": "nifti"})
                         continue
 
@@ -526,7 +526,7 @@ class DataBrowserPanel(QWidget):
         self._temp_only.toggled.connect(self._on_temp_only_toggled)
 
         # Raw scans may exist as DICOM and/or NIfTI on XNAT; pick one reader.
-        # Pipeline resources (eicab / qvtpy / 4dflows) are always NIfTI.
+        # Pipeline resources (eicab / neurovasq / 4dflows) are always NIfTI.
         self._scan_format = QComboBox()
         self._scan_format.addItem("NIfTI", "nifti")
         self._scan_format.addItem("DICOM", "dicom")
@@ -565,7 +565,7 @@ class DataBrowserPanel(QWidget):
         download.add_layout(dform)
         self._dicom_to_browser = self._make_dicom_to_browser_box()
         download.add(self._dicom_to_browser)
-        download.add(hint_label("Pipeline results (eICAB, QVTPy, 4D flow) always open as NIfTI."))
+        download.add(hint_label("Pipeline results (eICAB, NeuroVasQ, 4D flow) always open as NIfTI."))
 
         lay = QVBoxLayout()
         lay.setContentsMargins(0, 0, 0, 0)
@@ -936,7 +936,7 @@ class DataBrowserPanel(QWidget):
             slots = list_asset_slots_for_project(self._repo, project_id)
             if not slots and self._xnat_subject_slots:
                 slots = sorted({s for ss in self._xnat_subject_slots.values() for s in ss})
-            # Always expose eicab / qvtpy / 4dflows filter checkboxes.
+            # Always expose eicab / neurovasq / 4dflows filter checkboxes.
             for pipeline_slot in pipeline_filter_slots():
                 if pipeline_slot not in slots:
                     slots.append(pipeline_slot)
@@ -1092,7 +1092,7 @@ class DataBrowserPanel(QWidget):
             self._populate_local_resources(subject)
 
     def _populate_xnat_resources(self, subject_uid: str) -> None:
-        """List *subject_uid*'s indexed raw scans and pipeline (eicab/qvtpy/4dflows) resources as
+        """List *subject_uid*'s indexed raw scans and pipeline (eicab/neurovasq/4dflows) resources as
         checkable resource-list items."""
         project_id = self._current_project_id()
         n_items = 0

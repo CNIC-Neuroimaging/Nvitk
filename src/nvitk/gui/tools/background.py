@@ -42,7 +42,7 @@ BACKGROUND_SECTIONS = frozenset({
     "time", "vessels",
 })
 #: Never on the worker: these manage their own job, open windows, or interact.
-FOREGROUND_PREFIXES = ("fsl_", "fastsurfer_", "freesurfer_", "viz_", "export_", "measure_", "qvtpy",
+FOREGROUND_PREFIXES = ("fsl_", "fastsurfer_", "freesurfer_", "viz_", "export_", "measure_", "neurovasq",
                        "lab_", "pipeline_")
 FOREGROUND_IDS = frozenset({
     # Interactive or viewer-driving vessel tools.

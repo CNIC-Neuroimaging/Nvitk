@@ -1,4 +1,4 @@
-"""Manim animation of the qvtpy distal vessel expansion (``blood_flood``).
+"""Manim animation of the neurovasq distal vessel expansion (``blood_flood``).
 
 Renders a voxelised vessel segment and walks through every stage of
 :func:`nvitk.segmentation.blood_flood.blood_flood`: Frangi vesselness, the
@@ -324,7 +324,7 @@ class BloodFloodDistalExpansion(ThreeDScene):
         # 0 title
         title = Text("Distal vessel expansion", font=FONT, weight=BOLD,
                      color=INK, font_size=34)
-        subtitle = Text("nvitk.segmentation.blood_flood   ·   qvtpy stage 4",
+        subtitle = Text("nvitk.segmentation.blood_flood   ·   neurovasq stage 4",
                         font=FONT, color=INK_SOFT, font_size=21)
         card = VGroup(title, subtitle).arrange(DOWN, buff=0.2, aligned_edge=LEFT)
         card.to_corner(DL, buff=0.55)

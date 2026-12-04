@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 NIFTI_SUFFIXES = (".nii.gz", ".nii")
-QVTPY_PIPELINE_BUNDLE_DIRS: tuple[str, ...] = ("eicab", "qvtpy")
+NEUROVASQ_PIPELINE_BUNDLE_DIRS: tuple[str, ...] = ("eicab", "neurovasq")
 
 def _dataset_config() -> Any:
     """The dataset config in force (its ``local_presets`` and ``cohort_dir_rules``)."""
@@ -93,7 +93,7 @@ def _preset_from_config(entry: dict[str, Any]) -> PipelinePresetSpec:
 #: nvitk's own pipelines the Data browser can walk on disk: their roots come from ``sge.json``
 #: through the pipeline's config module, so nothing about them belongs to a dataset.
 BUILTIN_PRESETS: tuple[dict[str, Any], ...] = (
-    {"preset_id": "qvtpy", "label": "QVTPy (4D flow)", "config_module": "nvitk.pipes.qvtpy.config",
+    {"preset_id": "neurovasq", "label": "NeuroVasQ (4D flow)", "config_module": "nvitk.pipes.neurovasq.config",
      "layout": "flat", "subject_globs": ["*"]},
     {"preset_id": "pesa_health", "label": "PESA-Health (Dixon + CT-PET)",
      "config_module": "nvitk.pipes.pesa_health.common.paths", "layout": "batch", "subject_globs": ["*"],
@@ -408,7 +408,7 @@ def _discover_results_assets(roots: PipelineRoots, subject: str) -> list[LocalAs
         subj_dir = base / subject
         if subj_dir.is_dir():
             bundle_dirs: set[str] = set()
-            for bundle_name in QVTPY_PIPELINE_BUNDLE_DIRS:
+            for bundle_name in NEUROVASQ_PIPELINE_BUNDLE_DIRS:
                 bundle = subj_dir / bundle_name
                 if bundle.is_dir():
                     assets.append(LocalAsset("pipeline", bundle_name, bundle))

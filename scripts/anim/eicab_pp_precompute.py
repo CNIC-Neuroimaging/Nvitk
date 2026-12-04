@@ -1,6 +1,6 @@
 """Precompute the real eICAB post-process stages on a PESA subject for ``eicab_pp_manim.py``.
 
-Runs :func:`nvitk.pipes.qvtpy.util.eicab.eicab_postprocess.postprocess_eicab_labels` once, as
+Runs :func:`nvitk.pipes.neurovasq.util.eicab.eicab_postprocess.postprocess_eicab_labels` once, as
 stage 1 does, on a PESA subject's eICAB Circle-of-Willis mask (PESA10061584 by default), and records every stage by wrapping
 the functions it calls for that run (nothing is re-implemented):
 
@@ -237,7 +237,7 @@ def compute(eicab_dir: Path, block: int = BLOCK) -> tuple[dict[str, np.ndarray],
     from nvitk.core.backend import set_global_backend
 
     set_global_backend("numpy")
-    import nvitk.pipes.qvtpy.util.eicab.eicab_postprocess as ep
+    import nvitk.pipes.neurovasq.util.eicab.eicab_postprocess as ep
     import nvitk.segmentation.vessel_refine as vr
 
     seg_img = nib.load(eicab_dir / "TOF_eICAB_CW.nii.gz")

@@ -661,7 +661,7 @@ def cohort_subjects(repo: Any, pipeline_id: str) -> set[str]:
     ------
     ValueError
         If *pipeline_id* is not registered, listing the ids that are: a plain "not found" would not
-        reveal that the real ids are ``qvtpy`` and ``4dflow_v1`` rather than ``qvtpy_v1``.
+        reveal that the real ids are ``neurovasq`` and ``4dflow_v1`` rather than ``neurovasq_v1``.
     """
     token = str(pipeline_id).strip()
     if not token:
@@ -703,7 +703,7 @@ class CohortOption:
     label: str = ""
 
     def describe(self) -> str:
-        """``4dflow_v1  513 subjects  (qvtpy, latest, v1)``: one line for a listing or a combo."""
+        """``4dflow_v1  513 subjects  (neurovasq, latest, v1)``: one line for a listing or a combo."""
         text = f"{self.pipeline_id}  ·  {self.n_subjects} subject(s)"
         if self.aliases:
             text += f"  ·  aka {', '.join(self.aliases)}"
@@ -753,7 +753,7 @@ def available_cohorts(repo: Any) -> list[CohortOption]:
     """Every value ``--cohort`` can take, most subjects first.
 
     Counts are what ``--cohort <id>`` would select, which is not the same as counting
-    ``image_measurements.pipeline_id`` values: the manifest resolves aliases, so ``qvtpy`` is
+    ``image_measurements.pipeline_id`` values: the manifest resolves aliases, so ``neurovasq`` is
     ``4dflow_v1``. Pipeline ids that appear in the data but are *not* registered are listed too and
     marked unselectable: silently omitting them would make a 514-row group look like it never
     existed, and silently counting them would promise a ``--cohort`` value that raises.
@@ -2320,7 +2320,7 @@ def build_design_frame(
     repo: Any,
     *,
     pipeline: str,
-    pipeline_kind: str = "qvtpy",
+    pipeline_kind: str = "neurovasq",
     feature: str = "flow_mean",
     grouping: str = "vessel",
     atlas: str | None = None,
@@ -2386,7 +2386,7 @@ def run_voxelwise(
     on_duplicate: str = "error",
     cohort: str | None = None,
     cohort_id: str | bool | None = None,
-    pipeline_kind: str = "qvtpy",
+    pipeline_kind: str = "neurovasq",
     feature: str = "flow_mean",
     grouping: str = "vessel",
     atlas: str | None = None,

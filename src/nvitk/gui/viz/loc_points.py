@@ -1,4 +1,4 @@
-"""Load QVTpy ``locs.csv`` and display as Napari Points layers."""
+"""Load NeuroVasQ ``locs.csv`` and display as Napari Points layers."""
 
 from __future__ import annotations
 

@@ -149,7 +149,7 @@ SUITE_HUES: dict[str, str] = {
     "PyMeshLab": "cyan",
     "nilearn": "purple",
     "FireANTs": "green",
-    "QVTpy": "pink",
+    "NeuroVasQ": "pink",
 }
 
 # Themes

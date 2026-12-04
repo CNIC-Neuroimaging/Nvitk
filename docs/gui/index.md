@@ -610,7 +610,7 @@ each backed by the same functions documented in the {doc}`Main API Reference <..
 | Category | Count | Examples |
 |---|---|---|
 | Restoration | 3 | Bilateral filter, N4 bias correction, MRI super-resolution |
-| Reconstruction | 1 | Background phase correction (qvtpy's polynomial correction of the complex difference; 3D and 3D+t) |
+| Reconstruction | 1 | Background phase correction (neurovasq's polynomial correction of the complex difference; 3D and 3D+t) |
 | Filters | 18 | Sliding threshold, Hessian, Jerman vesselness, VMTK vessel enhancement (Frangi / Sato / VED), snakes, skimage thresholds and filters |
 | Morphology | 11 | Dilate/erode/open/close, fill holes, connected components, ICA siphon correction, mask genus |
 | Centerline | 5 | Detect/cut junctions, convert to polyline, centerline network (branches with inscribed radius), centre a centerline on the lumen |
@@ -624,7 +624,7 @@ each backed by the same functions documented in the {doc}`Main API Reference <..
 | Transform | 8 | Volume projection, reorient, rotate, swap axes, isotropy, resample, oblique slice |
 | Interpolation | 4 | Up/down-sample selected axes (factor, spacing or size; shape-based for masks), block downsampling, interpolate masks between annotated slices, fill missing slices |
 | Time & frequency | 8 | 3D+t frame / projection / time curve / stacking / frame interpolation, k-space FFT, inverse FFT, k-space filter |
-| Measure | 19 | QVTPy LOCs, LOC/mask hemodynamics, volume, morphometrics, Dice/Jaccard, SUV stats |
+| Measure | 19 | NeuroVasQ LOCs, LOC/mask hemodynamics, volume, morphometrics, Dice/Jaccard, SUV stats |
 | Lab | 1 | Mouse TOF Circle-of-Willis interactive session |
 | Pipelines | 3 | Pipeline CLI shortcuts |
 
@@ -678,7 +678,7 @@ the same operation for surfaces.
 **streamlines** (one phase, steady) or **pathlines** (released at a phase, integrated periodically
 through the cycle) with VMTK's temporal stream tracer, in physical units. Seeds are planar or
 volume seeds inside the mask; colour is by speed, integration time or arc length. Every phase is
-traced up front, so scrubbing the cardiac phase is instant. The standalone `nvitk-qvtpy-flowshow`
+traced up front, so scrubbing the cardiac phase is instant. The standalone `nvitk-neurovasq-flowshow`
 viewer uses the same tracer.
 
 *Display* picks how the traces are drawn: **lines** (the paths above), **particles**, or
@@ -837,7 +837,7 @@ results to the history:
 The run folder also holds the stage-7 final report, `morphometrics_report.csv` (and the workbook's
 first sheet, *Report*): 14 selected vessel features plus `has_stenosis` / `has_enlargement` /
 `has_hypoplasia` and the maximum diameter %, counting **high-confidence lesions only**. It is what
-the pipeline publishes to the database (`src/nvitk/pipes/qvtpy/README/M-Morphometrics.md` §6.5, §9).
+the pipeline publishes to the database (`src/nvitk/pipes/neurovasq/README/M-Morphometrics.md` §6.5, §9).
 
 *Colour labels by* on the vessel table colours the measured mask **and the vessel surfaces** by the
 chosen column, in the same colours. The surfaces are one Mesh-panel surface whose vertices carry
@@ -871,11 +871,11 @@ Further options:
 ### Background phase correction
 
 *Reconstruction ▸ Background phase correction (polynomial)*
-(`nvitk.gui.tools.reconstruction_tools`) is the correction qvtpy's stage 0 applies to the 4D-flow
+(`nvitk.gui.tools.reconstruction_tools`) is the correction neurovasq's stage 0 applies to the 4D-flow
 complex difference: a smooth spatial polynomial (order 2 or 3, in voxel coordinates) fitted by
 least squares on the image's background voxels — the lowest *N* % of the values (25 % by
-default, as qvtpy) — and subtracted, the result floored at 0. It runs on the active layer: a 3D
-image, or a **3D+t** series either **per frame** (each frame its own fit, as qvtpy does) or with
+default, as neurovasq) — and subtracted, the result floored at 0. It runs on the active layer: a 3D
+image, or a **3D+t** series either **per frame** (each frame its own fit, as neurovasq does) or with
 one background fitted on the **temporal mean** and taken off every frame (steadier on noisy
 frames). *Signed image* is for phase / velocity maps: the background is then the lowest
 |values| and nothing is clipped. An optional mask limits the fit (e.g. static tissue); *Also add
@@ -912,7 +912,7 @@ command line is `nvitk-morph siphon-correct --tof TOF.nii.gz -i labels.nii.gz -o
 ### eICAB post-process
 
 *Segmentation ▸ eICAB post-process* runs stage 1's eICAB post-process
-(`nvitk.pipes.qvtpy.util.eicab.eicab_postprocess`) on a label layer, with the TOF as the
+(`nvitk.pipes.neurovasq.util.eicab.eicab_postprocess`) on a label layer, with the TOF as the
 reference layer. Each step can be switched off:
 
 - drop the anterior choroidals;
@@ -927,7 +927,7 @@ The label ids of each step can be changed. The result is a new `… pp` Labels l
 new vertebral labels named. The results window lists, per label, the voxels before and after,
 each extension and how it ended, the distal growth (mm³) and the siphon cuts. With *Output
 directory* set, the mask and `eicab_postprocess.json` are also written there. The steps are
-described in the QVTPy pipeline docs (stage 1).
+described in the NeuroVasQ pipeline docs (stage 1).
 
 ### Mask image: keep / remove regions
 

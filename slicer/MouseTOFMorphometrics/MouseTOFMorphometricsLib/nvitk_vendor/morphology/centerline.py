@@ -7,7 +7,7 @@
 """Centerline utilities (skeletonize + polyline ordering).
 
 Skeletonization takes a ``method`` (:mod:`nvitk_vendor.morphology.skeleton_methods`): ``"native"``
-(scikit-image thinning; the default here, so library callers such as the 4D-flow qvtpy stages keep
+(scikit-image thinning; the default here, so library callers such as the 4D-flow neurovasq stages keep
 their validated behaviour), ``"vmtk"`` (VMTK centerlines rasterized to a voxel skeleton; the GUI
 default) or ``"raycast"`` (EXPIGEO, experimental). ``spacing`` (mm) lets VMTK / ray casting work
 in physical units; the voxel graphs downstream are unchanged.
@@ -626,7 +626,7 @@ def compute_centerline_branches(
     """Per-label list of branch polylines.
 
     Default (*connected_edges=False*): trunk + bifurcation side branches per
-    skeleton CC (legacy qvtpy / vertebral-split semantics).
+    skeleton CC (legacy neurovasq / vertebral-split semantics).
 
     With *connected_edges=True*: unique junction-split edges from
     :func:`compute_connected_centerline_tree` (preferred for morphometrics and

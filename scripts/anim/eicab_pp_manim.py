@@ -1,6 +1,6 @@
-"""Manim animation of the eICAB post-process (qvtpy stage 1).
+"""Manim animation of the eICAB post-process (neurovasq stage 1).
 
-Walks through :func:`nvitk.pipes.qvtpy.util.eicab.eicab_postprocess.postprocess_eicab_labels`
+Walks through :func:`nvitk.pipes.neurovasq.util.eicab.eicab_postprocess.postprocess_eicab_labels`
 on a real subject (PESA10061584 by default): eICAB's Circle-of-Willis labels, the anterior
 choroidals dropped, the local half-maximum re-segmentation, the ICAs taken to the image floor,
 the competitive distal growth along the Frangi tree with the ACA midline
@@ -174,7 +174,7 @@ class EicabPostProcess(CaptionScene):
         self.set_camera_orientation(phi=62 * DEGREES, theta=96 * DEGREES, zoom=1.45, frame_center=view(1.45))
         self.add(field.group)
         title = Text("eICAB post-process", font=FONT, weight=BOLD, color=INK, font_size=34)
-        sub = Text("qvtpy stage 1  ·  nvitk.pipes.qvtpy.util.eicab.eicab_postprocess", font=FONT, color=INK_SOFT,
+        sub = Text("neurovasq stage 1  ·  nvitk.pipes.neurovasq.util.eicab.eicab_postprocess", font=FONT, color=INK_SOFT,
                    font_size=19)
         who = Text(f"{meta['subject']}  ·  TOF MRA, 0.5 mm", font=FONT, color=INK_SOFT, font_size=18)
         card = VGroup(title, sub, who).arrange(DOWN, buff=0.18, aligned_edge=LEFT).to_corner(DL, buff=0.55)

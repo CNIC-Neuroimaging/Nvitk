@@ -599,6 +599,6 @@ def _lesions_with_world_position(lesions: pd.DataFrame) -> pd.DataFrame:
 
 if __name__ == "__main__":
     raise SystemExit(
-        "Use nvitk_vendor.pipes.qvtpy.stage7_morphometrics (or nvitk_vendor.measure.morphometrics.run_morphometrics_case) "
-        "with --output-root and --subject; paths are resolved via qvtpy config."
+        "Use nvitk_vendor.pipes.neurovasq.stage7_morphometrics (or nvitk_vendor.measure.morphometrics.run_morphometrics_case) "
+        "with --output-root and --subject; paths are resolved via neurovasq config."
     )

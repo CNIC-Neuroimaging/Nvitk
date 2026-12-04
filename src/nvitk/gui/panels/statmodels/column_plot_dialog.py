@@ -57,7 +57,7 @@ log = Logger()
 _PREFERRED_SPLITS: tuple[str, ...] = ("territory", "group_key", "sex", "tacsctot_group")
 
 #: Most levels a column may have and still be offered, per grouping mode. Overlaid violins become
-#: slivers well before panels do, so the caps differ, and both must clear a full qvtpy vessel set
+#: slivers well before panels do, so the caps differ, and both must clear a full neurovasq vessel set
 #: (13-17 levels), which an earlier cap of 12 did not, leaving the picker empty on real data.
 _MAX_SPLIT_LEVELS: int = 24
 _MAX_PANEL_LEVELS: int = 60

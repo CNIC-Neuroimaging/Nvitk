@@ -30,7 +30,7 @@ Slicer ``MouseTOFMorphometrics`` module relies on that.
 .. note::
    :class:`AnatomicalAxes` intentionally mirrors ``RasAxes`` /
    ``resolve_ras_axes`` in
-   :mod:`nvitk.pipes.qvtpy.util.centerline.venous_heuristics`. It is not shared
+   :mod:`nvitk.pipes.neurovasq.util.centerline.venous_heuristics`. It is not shared
    because importing ``pipes`` from ``measure`` would invert the package
    layering.
 """

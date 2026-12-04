@@ -21,16 +21,16 @@ summary = Measurer(pet, mask).volume() | Measurer(pet, mask).suv(kinds=("bw",))
 | `surface` | Surface-based metrics (Hausdorff distance, surface area). |
 | `radiomics` | Radiomics feature extraction (PyRadiomics-backed). |
 | `compare` | Paired-image comparison utilities. |
-| `hemodynamics`, `mask_hemodynamics` | Flow/pressure-derived hemodynamic indices used by the {doc}`QVTPy pipeline <../pipelines/qvtpy>`. |
-| `cross_section` | Oblique-plane cross-section extraction — the shared primitive behind QVTPy's per-station flow measurements. |
+| `hemodynamics`, `mask_hemodynamics` | Flow/pressure-derived hemodynamic indices used by the {doc}`NeuroVasQ pipeline <../pipelines/neurovasq>`. |
+| `cross_section` | Oblique-plane cross-section extraction — the shared primitive behind NeuroVasQ's per-station flow measurements. |
 | `measurer` | The `Measurer` orchestrator class itself. |
 | `voxelwise` | Cohort voxelwise GLM with permutation FWE correction (FSL `randomise`) — see below. |
 
 ## Vascular morphometrics (`nvitk.measure.morpho`)
 
 A large, dedicated subsystem for Circle-of-Willis-style vascular morphometrics (caliber,
-tortuosity, stenosis, tree topology) — the engine behind {doc}`the QVTPy pipeline's stage 7
-<../pipelines/qvtpy>` and the standalone TOF morphometrics tools. Key pieces:
+tortuosity, stenosis, tree topology) — the engine behind {doc}`the NeuroVasQ pipeline's stage 7
+<../pipelines/neurovasq>` and the standalone TOF morphometrics tools. Key pieces:
 
 | Module | Purpose |
 |---|---|
@@ -42,12 +42,12 @@ tortuosity, stenosis, tree topology) — the engine behind {doc}`the QVTPy pipel
 | `donut_loops`, `geometry`, `surface` | Cross-section geometry helpers. |
 | `orchestration`, `run_case` | Full-case orchestration entry points. |
 | `export_utils/` | Compact vessel / segment / lesion / subject tables (`vessel_tables`), tortuosity metric export, radius histograms, PVSM scene generation, summary tables. |
-| `topology/*.json` | Per-cohort topology definitions (eICAB, mouse-root, QVTPy). |
+| `topology/*.json` | Per-cohort topology definitions (eICAB, mouse-root, NeuroVasQ). |
 
 Parameters come from named profiles in `nvitk.measure.morphometrics_config` (`eicab_cw` by
 default; `morphometrics_config()`, `MorphometricsConfig.with_params()`, `active_config()`), and the
 centerline backend is `vmtk`, `native` or `raycast`. The outputs, parity notes with cow_morpho and
-the lesion confidence model are described in {doc}`../pipelines/qvtpy-morphometrics`.
+the lesion confidence model are described in {doc}`../pipelines/neurovasq-morphometrics`.
 
 ## Voxelwise analysis (`nvitk.measure.voxelwise`)
 
@@ -268,7 +268,7 @@ nvitk-voxelwise fetch <dir> --to # pull a finished cluster result back over SFTP
 ### Running on the cluster
 
 `--submit sge` never shells out to a local `qsub` — a workstation does not have one. It follows the
-same path as the `qvtpy` and `pesa_health` pipelines: write the driver script locally, publish it over
+same path as the `neurovasq` and `pesa_health` pipelines: write the driver script locally, publish it over
 SFTP, run it over SSH, and report the job ids.
 
 `--from-source` says where the inputs are:

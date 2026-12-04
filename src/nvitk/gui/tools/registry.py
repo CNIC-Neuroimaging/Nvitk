@@ -343,7 +343,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
         ),
         run_mode="notify",
         description=(
-            "qvtpy's background correction of the 4D-flow complex difference: a smooth spatial "
+            "neurovasq's background correction of the 4D-flow complex difference: a smooth spatial "
             "polynomial (order 2 or 3) fitted on the image's background voxels and subtracted. "
             "3D images, and 3D+t series frame by frame (or one background from the temporal mean)."
         ),
@@ -965,9 +965,9 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
                 "Custom",
                 choices=(
                     "Custom",
-                    "QVTpy default (frac=0.45)",
-                    "QVTpy explore (frac=0.25)",
-                    "QVTpy ICA test (frac=0.45)",
+                    "NeuroVasQ default (frac=0.45)",
+                    "NeuroVasQ explore (frac=0.25)",
+                    "NeuroVasQ ICA test (frac=0.45)",
                 ),
             ),
             ParamSpec("reference_layer", "Intensity image layer", "layer", ""),
@@ -1484,7 +1484,10 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
         description=(
             "Active layer = centerline mask; pick CD, phases, and optional segmentation. "
             "Click in 3D for oblique cross-sections; optional supersampling (~4×) for "
-            "finer in-plane resegmentation or mask upsampling."
+            "finer in-plane resegmentation or mask upsampling. Flow is signed along each "
+            "vessel's flow direction (stage-6 conventions; arrows mark the oriented tangent "
+            "at every measured station). Dock toggles: flow direction along all vessels, and "
+            "animated through-plane flow vectors on the picked plane."
         ),
     ),
     GuiToolSpec(
@@ -1580,7 +1583,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
         needs_3d=True,
         run_mode="notify",
         description=(
-            "Load stage-7 centerline VTPs from qvtpy/stage7_morphometrics/centerlines/. "
+            "Load stage-7 centerline VTPs from neurovasq/stage7_morphometrics/centerlines/. "
             "Paths are drawn as polylines; samples are colored by radius, stenosis, or "
             "curvature. Set stage7_dir to the subject stage7 folder."
         ),
@@ -2123,20 +2126,20 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
         geometric=True,
     ),
     GuiToolSpec(
-        "qvtpy_locs",
+        "neurovasq_locs",
         "Measure",
-        "QVTpy LOCs (generate / load CSV)",
+        "NeuroVasQ LOCs (generate / load CSV)",
         (
             ParamSpec("loc_mode", "LOC mode", "choice", "load_csv", choices=("load_csv", "generate")),
             ParamSpec("locs_csv", "LOCs CSV path", "str", ""),
             ParamSpec("subject", "Subject id (generate)", "str", ""),
             ParamSpec("nifti_root", "NIfTI root (generate)", "str", ""),
             ParamSpec("output_root", "Output root (generate)", "str", ""),
-            ParamSpec("loc_arterial_strategy", "Arterial strategy", "choice", "qvtpy", choices=("qvtpy", "midpoint")),
+            ParamSpec("loc_arterial_strategy", "Arterial strategy", "choice", "neurovasq", choices=("neurovasq", "midpoint")),
             ParamSpec("cross_section_radius_vox", "Cross-section radius (vox)", "float", 10.0, min=1.0),
         ),
         run_mode="notify",
-        cli_command="qvtpy-stage5-loc",
+        cli_command="neurovasq-stage5-loc",
     ),
     GuiToolSpec(
         "measure_loc_hemodynamics",
@@ -2251,7 +2254,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
             "Run vessel-wise TOF morphometrics on the selected multilabel Labels layer. "
             "Choose a topology JSON under measure/morpho/topology "
             "(eicab_topology.json for TOF/eICAB; mouse_root_topology.json for the "
-            "Mouse TOF CoW labels; qvtpy_topology.json is the 4D-flow label "
+            "Mouse TOF CoW labels; neurovasq_topology.json is the 4D-flow label "
             "reference), or 'none' for topology-agnostic per-label metrics. "
             "Species 'auto' reads the topology's _meta block. The profile 'eicab_cw' "
             "is tuned for eICAB Circle-of-Willis masks (cow_morpho parity, VMTK "
@@ -2422,7 +2425,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
         run_mode="notify",
         description=(
             "Which brain regions each vessel irrigates. The active layer is the vessel mask (eICAB, "
-            "TopBrain, QVTPy...). Opens a dock to parcellate an image (ANTsPyNet DKT or FastSurfer on "
+            "TopBrain, NeuroVasQ...). Opens a dock to parcellate an image (ANTsPyNet DKT or FastSurfer on "
             "a T1w MRI, TotalSegmentator brain structures on a CT, or an existing label layer) into "
             "Desikan-Killiany-Tourville regions or lobes, optionally registering that image to the "
             "vessels' own image (FLIRT / ANTs, linear). Draws every vessel in its label colour inside "
@@ -3112,7 +3115,7 @@ SGE_BLOCKLIST: frozenset[str] = frozenset({
     "jaccard",
     "voxel_metrics",
     "surface_metrics",
-    "qvtpy_locs",
+    "neurovasq_locs",
     "viz_flowshow",
     "viz_flow_traces",
     "viz_pet_hotspots",
@@ -3145,7 +3148,7 @@ SGE_BLOCKLIST: frozenset[str] = frozenset({
 # The FreeSurfer topology tools run on this machine's FreeSurfer / FastSurfer (no cluster staging yet).
 SGE_BLOCKLIST = SGE_BLOCKLIST | _GATED_TOOL_IDS
 
-SGE_BLOCKLIST_PREFIXES: tuple[str, ...] = ("qvtpy_stage",)
+SGE_BLOCKLIST_PREFIXES: tuple[str, ...] = ("neurovasq_stage",)
 
 
 def is_sge_capable(tool_id: str | None) -> bool:

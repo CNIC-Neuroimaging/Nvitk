@@ -37,7 +37,7 @@ def _invert(name_to_id: Mapping[str, int]) -> dict[int, str]:
 
 def _build_pipeline_schemas() -> dict[str, LabelSchema]:
     """Build the registry of :class:`LabelSchema` entries for every known pipeline label vocabulary
-    (eICAB, QVTpy, PESA-HEALTH, Dixon)."""
+    (eICAB, NeuroVasQ, PESA-HEALTH, Dixon)."""
     from nvitk.pipes.pesa_health.ct_pet_v5.labels import (
         BODY_LABELS,
         FAT_BATCH_LABELS,
@@ -47,7 +47,7 @@ def _build_pipeline_schemas() -> dict[str, LabelSchema]:
         ORGANS_LABELS,
     )
     from nvitk.pipes.pesa_health.dixon_v5.labels import HEAD_LABELS, LEGS_LABELS, THORAX_LABELS
-    from nvitk.pipes.qvtpy.labels import EICAB_ID_TO_NAME, QVTPY_CENTERLINE_AND_SEG_LABEL_BY_ID
+    from nvitk.pipes.neurovasq.labels import EICAB_ID_TO_NAME, NEUROVASQ_CENTERLINE_AND_SEG_LABEL_BY_ID
     from nvitk.pipes.topbrain.labels import label_map as topbrain_label_map
 
     return {
@@ -65,11 +65,11 @@ def _build_pipeline_schemas() -> dict[str, LabelSchema]:
             dict(EICAB_ID_TO_NAME),
             "eICAB multilabel masks (*_eICAB_*.nii).",
         ),
-        "qvtpy-4dflow": LabelSchema(
-            "qvtpy-4dflow",
-            "QVTpy — 4D flow / centerline",
-            "Pipelines / QVTpy",
-            dict(QVTPY_CENTERLINE_AND_SEG_LABEL_BY_ID),
+        "neurovasq-4dflow": LabelSchema(
+            "neurovasq-4dflow",
+            "NeuroVasQ — 4D flow / centerline",
+            "Pipelines / NeuroVasQ",
+            dict(NEUROVASQ_CENTERLINE_AND_SEG_LABEL_BY_ID),
             "seg_4dflow.nii, centerlines_mask.nii, LOCs.",
         ),
         "pesa-health-mo": LabelSchema(
@@ -274,7 +274,7 @@ def schema_keys() -> list[str]:
     def _sort_key(k: str) -> tuple[int, str]:
         """Sort key placing schema *k* by its display group order, then title, alphabetically."""
         s = schemas[k]
-        order = {"General": 0, "Segmentation / vessels": 1, "Pipelines / QVTpy": 2,
+        order = {"General": 0, "Segmentation / vessels": 1, "Pipelines / NeuroVasQ": 2,
                  "Pipelines / TopBrain": 3,
                  "Pipelines / PESA-HEALTH": 4, "Pipelines / PESA-HEALTH Dixon": 5,
                  "TotalSegmentator": 6, "FastSurfer": 7, "Atlases": 8}
@@ -320,9 +320,9 @@ _GUESS_RULES: tuple[tuple[str, str], ...] = (
     ("hypothalamus.hypvinn", "hypvinn"),
     ("callosum.cc", "fastsurfer_cc"),
     ("eicab", "eicab"),
-    ("seg_4dflow", "qvtpy-4dflow"),
-    ("centerlines_mask", "qvtpy-4dflow"),
-    ("centerline", "qvtpy-4dflow"),
+    ("seg_4dflow", "neurovasq-4dflow"),
+    ("centerlines_mask", "neurovasq-4dflow"),
+    ("centerline", "neurovasq-4dflow"),
     ("fat_batch", "pesa-health-fat-batch"),
     ("fat.nii", "pesa-health-fat"),
     ("fat_", "pesa-health-fat"),

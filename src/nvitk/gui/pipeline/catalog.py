@@ -29,9 +29,9 @@ PIPELINE_TOOLS: tuple[PipelineGuiSpec, ...] = (
         "Dixon v5 fat segmentation, post-processing, and measurement.",
     ),
     PipelineGuiSpec(
-        "pipeline_qvtpy",
-        "QVTPy (4DFlows)",
-        "nvitk-qvtpy",
+        "pipeline_neurovasq",
+        "NeuroVasQ (4DFlows)",
+        "nvitk-neurovasq",
         "XNAT/DICOM → centerlines → 4D flow segmentation.",
     ),
 )

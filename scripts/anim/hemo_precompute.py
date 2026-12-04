@@ -1,4 +1,4 @@
-"""Precompute the 4D-flow hemodynamics (qvtpy stage 6) of the example subject for ``hemo_manim.py``.
+"""Precompute the 4D-flow hemodynamics (neurovasq stage 6) of the example subject for ``hemo_manim.py``.
 
 - The velocity field: the AP / RL / FH phase volumes through
   :func:`nvitk.measure.hemodynamics.velocity_mm_s_from_phases` (stage 6's own conversion), at
@@ -8,11 +8,11 @@
   visualisation aid, not a measurement (stage 6 traces no particles): near the wall a gentle pull
   towards the lumen's centre (at most ~10 % of a typical arterial speed) keeps them inside the
   2-voxel-dilated segmentation through the bends that 4D flow's 0.8 mm voxels resolve coarsely.
-- LOC measurements: :func:`nvitk.pipes.qvtpy.util.loc.loc_measure.measure_loc_row` on every
+- LOC measurements: :func:`nvitk.pipes.neurovasq.util.loc.loc_measure.measure_loc_row` on every
   stage-5 LOC with the example run's settings (``measure_meta.json``), checked against the shipped
   ``loc_measurements.csv``; and, per LOC, the through-plane velocity sampled on the measuring
   plane at each frame (the picture of what is integrated).
-- The dense profile: :func:`nvitk.pipes.qvtpy.util.hemodynamics.vessel_hemodynamics.compute_vessel_hemodynamics`
+- The dense profile: :func:`nvitk.pipes.neurovasq.util.hemodynamics.vessel_hemodynamics.compute_vessel_hemodynamics`
   with ``collect_plot_data``: every station's position, distance from the root, PI, quality,
   PWV delay, and each root's PITC fit, PWV and the branches' damping index.
 
@@ -32,7 +32,7 @@ import numpy as np
 import pandas as pd
 from scipy import ndimage as ndi
 
-#: A complete example (eicab/, 4DFlow/, qvtpy/stage2-6); the stenosis renders pass --root.
+#: A complete example (eicab/, 4DFlow/, neurovasq/stage2-6); the stenosis renders pass --root.
 DEFAULT_ROOT = Path("/home/imarcoss/placeholder/animations/fetal example")
 #: Recorded particle frames per cardiac cycle (the scene plays one cycle in CYCLE_S seconds of
 #: video at 30 fps: 4 s -> 120).
@@ -142,11 +142,11 @@ def compute(root: Path) -> tuple[dict, dict]:
     set_global_backend("numpy")
     from nvitk.measure.cross_section import plane_basis_from_tangent
     from nvitk.measure.hemodynamics import _mad_outlier_mask, velocity_mm_s_from_phases, weighted_linear_fit
-    from nvitk.pipes.qvtpy.labels import QVTPY_ARTERIAL_ID_TO_NAME
-    from nvitk.pipes.qvtpy.util.hemodynamics.vessel_hemodynamics import compute_vessel_hemodynamics
-    from nvitk.pipes.qvtpy.util.loc.loc_measure import measure_loc_row
+    from nvitk.pipes.neurovasq.labels import NEUROVASQ_ARTERIAL_ID_TO_NAME
+    from nvitk.pipes.neurovasq.util.hemodynamics.vessel_hemodynamics import compute_vessel_hemodynamics
+    from nvitk.pipes.neurovasq.util.loc.loc_measure import measure_loc_row
 
-    q = root / "qvtpy"
+    q = root / "neurovasq"
     flow = root / "4DFlow"
     mm = json.loads((q / "stage6_measure" / "measure_meta.json").read_text())
     tr = float(mm["temporal_resolution_s"])
@@ -284,7 +284,7 @@ def compute(root: Path) -> tuple[dict, dict]:
 
     # ---- volumes for the MIP
     cd8 = _u8(cd, 50.0, 99.9)
-    names = {int(k): v for k, v in QVTPY_ARTERIAL_ID_TO_NAME.items() if k > 0}
+    names = {int(k): v for k, v in NEUROVASQ_ARTERIAL_ID_TO_NAME.items() if k > 0}
     arrays = {
         "seg_vox": sidx.astype(np.int16), "seg_lab": seg[sel].astype(np.int8), "affine": aff,
         "vel": vel.astype(np.float16),
@@ -317,7 +317,7 @@ def compute(root: Path) -> tuple[dict, dict]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("-o", "--output", type=Path, required=True)
-    ap.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="Example folder with 4DFlow/ and qvtpy/.")
+    ap.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="Example folder with 4DFlow/ and neurovasq/.")
     args = ap.parse_args()
     arrays, meta = compute(args.root)
     args.output.parent.mkdir(parents=True, exist_ok=True)

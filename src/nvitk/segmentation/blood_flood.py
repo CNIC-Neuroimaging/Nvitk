@@ -1,7 +1,7 @@
 """Blood-vessel flood fill: Frangi vesselness -> GMM hysteresis tree -> watershed.
 
 Python-only analogue of eICAB whole-brain ``vessels_flood_filling`` (no vasculature /
-VED binaries). Designed as a reusable segmentation primitive for qvtpy distal
+VED binaries). Designed as a reusable segmentation primitive for neurovasq distal
 expansion and for standalone / GUI tools.
 
 Pipeline
@@ -46,7 +46,7 @@ TREE_VESSELNESS_KEEP_PERCENTILE_DEFAULT: float = 55.0
 _GMM_MAX_FIT_SAMPLES: int = 200_000
 _BLAS_THREAD_CAP: int = 8
 
-# Backward-compatible aliases used by qvtpy distal expand.
+# Backward-compatible aliases used by neurovasq distal expand.
 _DISTAL_HYST_LOW_FACTOR_DEFAULT = HYST_LOW_FACTOR_DEFAULT
 _DISTAL_HYST_HIGH_FACTOR_DEFAULT = HYST_HIGH_FACTOR_DEFAULT
 _DISTAL_FRANGI_SIGMAS_DEFAULT = FRANGI_SIGMAS_DEFAULT
@@ -135,7 +135,7 @@ def cd_vesselness(
     sigmas: tuple[float, ...] | list[float] = FRANGI_SIGMAS_DEFAULT,
     reference: float | None = None,
 ) -> tuple[np.ndarray, str]:
-    """Alias of :func:`intensity_vesselness` (qvtpy / CD naming)."""
+    """Alias of :func:`intensity_vesselness` (neurovasq / CD naming)."""
     return intensity_vesselness(cd, sigmas=sigmas, reference=reference)
 
 
@@ -379,7 +379,7 @@ def thicken_tree_in_cd(
     iterations: int = 1,
     gate_percentile: float = 70.0,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Alias of :func:`thicken_tree_in_intensity` (qvtpy / CD naming)."""
+    """Alias of :func:`thicken_tree_in_intensity` (neurovasq / CD naming)."""
     return thicken_tree_in_intensity(
         tree, cd, iterations=iterations, gate_percentile=gate_percentile
     )

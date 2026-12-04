@@ -269,7 +269,7 @@ def publish_psqeduca(
 )
 def main(source: Path, sheet: str, dataset: Path | None, write: bool) -> None:
     """Import PSQEDUCA into clinical_measurements, resolving SEQN to subject_uid."""
-    from nvitk.pipes.qvtpy.stage9_autoqc import _open_repo
+    from nvitk.pipes.neurovasq.stage9_autoqc import _open_repo
 
     try:
         repo = _open_repo(dataset)

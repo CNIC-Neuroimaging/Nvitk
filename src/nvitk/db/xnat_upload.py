@@ -12,7 +12,7 @@ from nvitk.db.xnat import _coalesce_attr, classify_scan
 
 log = Logger()
 
-DEFAULT_QVTPY_SCAN_SEQUENCES: frozenset[str] = frozenset(
+DEFAULT_NEUROVASQ_SCAN_SEQUENCES: frozenset[str] = frozenset(
     {"TOF", "4DFLOW_AP", "4DFLOW_RL", "4DFLOW_FH"}
 )
 
@@ -74,7 +74,7 @@ def resolve_subject_experiment(
     *,
     prefer_sequences: Iterable[str] | None = None,
 ) -> tuple[Any, str]:
-    """Return ``(experiment, experiment_label)`` for the best qvtpy MR session."""
+    """Return ``(experiment, experiment_label)`` for the best neurovasq MR session."""
     subject = _resolve_subject(project, subject_label)
     if subject is None:
         raise LookupError(
@@ -82,7 +82,7 @@ def resolve_subject_experiment(
             f"{getattr(project, 'id', lambda: '?')()!r}"
         )
 
-    seqs = prefer_sequences if prefer_sequences is not None else DEFAULT_QVTPY_SCAN_SEQUENCES
+    seqs = prefer_sequences if prefer_sequences is not None else DEFAULT_NEUROVASQ_SCAN_SEQUENCES
     best_exp: Any | None = None
     best_label = ""
     best_score = -1
@@ -109,7 +109,7 @@ def resolve_subject_experiment(
 
     if best_exp is None or not best_label:
         raise LookupError(
-            f"No experiment with qvtpy scans found for subject {subject_label!r}"
+            f"No experiment with neurovasq scans found for subject {subject_label!r}"
         )
     return best_exp, best_label
 
@@ -344,7 +344,7 @@ def upload_directory_to_xnat_resource(
 
 
 __all__ = [
-    "DEFAULT_QVTPY_SCAN_SEQUENCES",
+    "DEFAULT_NEUROVASQ_SCAN_SEQUENCES",
     "iter_upload_files",
     "resolve_subject_experiment",
     "upload_directory_to_xnat_resource",

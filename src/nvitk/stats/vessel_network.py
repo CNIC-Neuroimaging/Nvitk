@@ -40,7 +40,7 @@ direction is unknown, and the affected balances are reported as ranges rather th
 
 Units
 -----
-Flow terms must share one unit (qvtpy publishes mL/min). Conservation is a statement about volume
+Flow terms must share one unit (neurovasq publishes mL/min). Conservation is a statement about volume
 per unit time; mixing a velocity or an index into a balance is meaningless, and
 :func:`conservation_frame` refuses measurements it does not recognize as flows unless told
 otherwise.
@@ -110,7 +110,7 @@ _NODE_ALIASES: dict[str, str] = {
     "rpcomm": "rpcomm", "right_pcomm": "rpcomm", "rcomm": "rpcomm",
     "right_communicating": "rpcomm", "right_posterior_communicating": "rpcomm",
     "acomm": "acomm", "anterior_communicating": "acomm",
-    # qvtpy since 2026-10-28: labels 4-9 are the A1 / M1 / P1 (the same nodes as before the split),
+    # neurovasq since 2026-10-28: labels 4-9 are the A1 / M1 / P1 (the same nodes as before the split),
     # and the A2 / M2 / P2 are vessels of their own.
     "laca_a1": "laca", "raca_a1": "raca", "lmca_m1": "lmca", "rmca_m1": "rmca",
     "lpca_p1": "lpca", "rpca_p1": "rpca",

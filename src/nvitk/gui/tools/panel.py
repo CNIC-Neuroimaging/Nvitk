@@ -777,9 +777,9 @@ def build_tool_panel(
         pipeline_preset={
             "choices": [
                 "Custom",
-                "QVTpy default (frac=0.45)",
-                "QVTpy explore (frac=0.25)",
-                "QVTpy ICA test (frac=0.45)",
+                "NeuroVasQ default (frac=0.45)",
+                "NeuroVasQ explore (frac=0.25)",
+                "NeuroVasQ ICA test (frac=0.45)",
             ],
             "label": "Pipeline preset",
             "value": "Custom",
@@ -864,9 +864,9 @@ def build_tool_panel(
         },
         show_segmentation_3d={"label": "Show segmentation in 3D", "value": True},
         loc_arterial_strategy={
-            "choices": ["qvtpy", "midpoint"],
+            "choices": ["neurovasq", "midpoint"],
             "label": "Arterial LOC strategy",
-            "value": "qvtpy",
+            "value": "neurovasq",
         },
         cross_section_radius_vox={"label": "Cross-section radius (vox)", "value": 10.0, "min": 1.0},
         measure_resegment={"label": "Resegment in-plane", "value": False},

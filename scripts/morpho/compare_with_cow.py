@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-DEFAULT_RESULTS = Path("/data_lab_MCC/imarcoss/LabMCC/RESULTS/QVTPy")
+DEFAULT_RESULTS = Path("/data_lab_MCC/imarcoss/LabMCC/RESULTS/NeuroVasQ")
 
 _COW_DRIVER = textwrap.dedent(
     """
