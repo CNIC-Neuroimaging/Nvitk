@@ -33,7 +33,7 @@ from __future__ import annotations
 
 # Dependencies
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np

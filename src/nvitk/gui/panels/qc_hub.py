@@ -3,12 +3,13 @@
 One pipeline choice at the top (NeuroVasQ · 4D flow, eICAB · TOF, PESA-Health · CT-PET / Dixon) drives
 two sections, laid out like the PESA-Health review:
 
-* **Subject**: where the subjects come from and which one to load. NeuroVasQ and eICAB read the XNAT
-  catalog or local NIfTI / results roots (:class:`~nvitk.gui.panels.qc.QcPanel`); PESA-Health reads
+* **Subject**: where the subjects come from and which one to load. NeuroVasQ and eICAB read the
+  imaging index's XNAT projects (:mod:`nvitk.db.imaging_index`) or local NIfTI / results roots
+  (:class:`~nvitk.gui.panels.qc.QcPanel`); PESA-Health reads
   the pipeline's data preset (cohort folders) (:class:`~nvitk.gui.panels.pesa_health_qc.PesaHealthQcPanel`).
   Subjects already reviewed are tagged ✓ (all decided) or ◑ (some).
-* **Review**: the loaded subject's measurements with a status and a comment per row, saved to
-  the dataset:
+* **Review**: the loaded subject's measurements with a status and a comment per row, saved onto
+  those measurements in the analysis dataset of ``settings.json`` (no dataset is chosen here):
 
   - NeuroVasQ: per vessel / territory flow metrics, autoQC colouring, *Mark as revised*
     (:class:`~nvitk.gui.viz.qc_review_panel.QcMeasurementsPanel`), into
@@ -90,11 +91,6 @@ class QcHub(QWidget):
             self._reviews.addWidget(widget)
 
         subject = Section("Subject", icon_name="database", hue="blue", pref_key="qc.subject")
-        # The dataset the subjects are read from and the reviews saved to: switchable for the
-        # whole GUI, as on the Data tab.
-        from nvitk.gui.core.dataset_root import DatasetRootButton
-
-        self._dataset_button = subject.add_header_widget(DatasetRootButton())
         subject.add(self._pickers, 1)
         review = Section("Review", icon_name="qc", hue="green", pref_key="qc.review")
         review.add(self._reviews, 1)

@@ -383,7 +383,6 @@ def _dkt_on_mni152(cache_path: Path) -> Nifti1Image:
         "bankssts, frontalpole and temporalpole have no geometry and will be drawn as absent.",
         cache_path,
     )
-    from nvitk.io.ants_bridge import to_ants
     from nvitk.segmentation.dkt import desikan_killiany_tourville_labeling
     from nvitk.types import Image
 

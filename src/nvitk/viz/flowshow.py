@@ -714,7 +714,6 @@ def _add_glyph_actor(plotter: Any, built: tuple[Any, dict[str, Any]] | None) -> 
     return plotter.add_mesh(mesh, **kw)
 
 
-
 def _vmtk_trace_tube(
     pv: Any,
     vel: np.ndarray,
@@ -1959,7 +1958,6 @@ def _flowshow_desktop(
                 point_size=10,
             )
     except Exception:
-        import traceback
         log.error(traceback.format_exc())
         # Older PyVista / VTK builds may not support this API; we’ll still work without picking.
         pass
@@ -2027,7 +2025,6 @@ def _flowshow_desktop(
                         if pt is not None:
                             _select_nearest_centerline(to_numpy(pt, dtype=np.float32))
                     except Exception as e:
-                        import traceback
                         log.error(traceback.format_exc())
                         log.exception(e)
                         pass
@@ -2172,7 +2169,6 @@ def _flowshow_desktop(
             # Ensure the checkbox state matches actual visibility after creation.
             state["stream"] = True
         except Exception as e:
-            import traceback
             log.error(traceback.format_exc())
             log.exception(e)
             pass
@@ -2748,52 +2744,7 @@ def _flowshow_desktop(
         _update_frame()
 
     # Place buttons in the same left-middle control strip (no resize forcing).
-    def _win_h() -> int:
-        """Current render-window height in pixels (for laying out the button strip)."""
-        try:
-            rw = getattr(plotter, "render_window", None)
-            if rw is not None:
-                gs = getattr(rw, "GetSize", None)
-                if callable(gs):
-                    _w, _h = gs()
-                    return int(_h)
-        except Exception as e:
-            log.error(traceback.format_exc())
-            log.exception(e)
-            pass
-        try:
-            return int(plotter.window_size[1])
-        except Exception as e:
-            log.error(traceback.format_exc())
-            log.exception(e)
-            return 800
 
-    def _set_btn_pos(btn: Any, x: int, y: int) -> None:
-        """Position a VTK button widget at pixel display coordinates ``(x, y)``."""
-        try:
-            rep = btn.GetRepresentation()
-            # Use display coordinates (pixels) to avoid normalized viewport confusion.
-            pc = getattr(rep, "GetPositionCoordinate", None)
-            if callable(pc):
-                c = pc()
-                try:
-                    c.SetCoordinateSystemToDisplay()
-                except Exception as e:
-                    log.error(traceback.format_exc())
-                    log.exception(e)
-                    pass
-                try:
-                    c.SetValue(float(x), float(y))
-                    return
-                except Exception as e:
-                    log.error(traceback.format_exc())
-                    log.exception(e)
-                    pass
-            rep.SetPosition(float(x), float(y))
-        except Exception as e:
-            log.error(traceback.format_exc())
-            log.exception(e)
-            pass
 
     if loc_actor is not None:
 

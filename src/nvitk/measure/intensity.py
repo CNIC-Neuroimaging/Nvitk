@@ -7,7 +7,7 @@ from typing import Any, Iterable
 from nvitk.core.backend import setup
 from nvitk.types import Image
 
-from ._common import backend_array, bool_mask, ensure_same_shape, resolve_array
+from ._common import backend_array, bool_mask, ensure_same_shape
 
 setup(globals())
 

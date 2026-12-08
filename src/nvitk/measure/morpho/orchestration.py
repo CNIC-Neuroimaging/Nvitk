@@ -27,7 +27,6 @@ from nvitk.measure.morpho.io_utils import (
     safe_filename,
 )
 from nvitk.measure.morpho.labels_util import (
-    empty_vessel_info,
     is_acoa_vessel,
 )
 from nvitk.measure.morpho.metrics import compute_branchpoint_metrics
@@ -173,7 +172,6 @@ def _process_component_tree_vmtk(
             raise RuntimeError("Skeleton too short.")
         terminals = [0]
         root_idx = None
-        path_indices = None
         path_vox_list = [path_vox]
         print(f"    Mode: single path. Endpoints={np.round(np.asarray(ep_a_vox)*spacing,2)} -> {np.round(np.asarray(ep_b_vox)*spacing,2)}")
     else:

@@ -13,7 +13,6 @@ from nvitk.cluster import sge_json as _sj
 from nvitk.core import config_paths
 from nvitk.pipes.pesa_health.common.paths import DEFAULT_MODEL_ROOT
 from nvitk.pipes.pesa_health.dixon_v5.labels import (
-    HEAD_LABELS,
     LEGS_LABELS,
     THORAX_LABELS,
 )

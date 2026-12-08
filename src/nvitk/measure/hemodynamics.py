@@ -678,19 +678,6 @@ def normalize_waveform(flow_t, *, eps: float = 1e-9):
     return (x - mu) / (sd + eps)
 
 
-def _circular_fractional_shift(x, shift_frames: float):
-    """Shift a periodic 1D waveform by *shift_frames* (fractional) via interpolation."""
-    xv = (as_backend_array(x)).astype(np.float64).reshape(-1)
-    nt = xv.size
-    if nt == 0:
-        return xv
-    idx = (np.arange(nt, dtype="float64") - float(shift_frames)) % nt
-    lo = np.floor(idx).astype(int) % nt
-    hi = (lo + 1) % nt
-    frac = idx - np.floor(idx)
-    return xv[lo] * (1.0 - frac) + xv[hi] * frac
-
-
 def upsample_periodic_cycle(
     flow_t,
     *,

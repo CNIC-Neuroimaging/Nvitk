@@ -167,12 +167,6 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "supersampled plane, or upsample the stage-4 mask when not resegmenting). "
         "Toggle 'Pick cross-section on click' in the dock to rotate/pan the 3D view freely."
     ),
-    "viz_pitc": (
-        "Deprecated alias — use viz_vessel_hemo (PITC / PWV hemodynamics)."
-    ),
-    "viz_pwv": (
-        "Deprecated alias — use viz_vessel_hemo (PITC / PWV hemodynamics)."
-    ),
     "viz_vessel_hemo": (
         "Active layer = stage-4 multilabel segmentation. Requires AP/RL/FH and angio/CD "
         "layers. Computes PITC and PWV together (same defaults as neurovasq stage 6: "

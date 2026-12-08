@@ -218,37 +218,215 @@ def vector_from_node_along_neighbor(tree: SkeletonTree, node: int, nbr: int, spa
     return unit_vector(v)
 
 
+def _edge_mm(tree: SkeletonTree, a: int, b: int, spacing: np.ndarray) -> float:
+    return float(np.linalg.norm((tree.pts_vox[a].astype(float) - tree.pts_vox[b].astype(float)) * spacing))
+
+
+def _skeleton_ball(tree: SkeletonTree, seeds, radius_mm: float, spacing: np.ndarray) -> set:
+    """Skeleton nodes within *radius_mm* (geodesic, along the skeleton) of any of *seeds*."""
+    import heapq
+
+    best = {int(s): 0.0 for s in seeds}
+    heap = [(0.0, int(s)) for s in seeds]
+    while heap:
+        d, n = heapq.heappop(heap)
+        if d > best.get(n, np.inf):
+            continue
+        for m in tree.neighbors[n]:
+            dm = d + _edge_mm(tree, n, m, spacing)
+            if dm <= radius_mm and dm < best.get(m, np.inf):
+                best[m] = dm
+                heapq.heappush(heap, (dm, m))
+    return set(best)
+
+
+def _branch_extent_mm(tree: SkeletonTree, start: int, blocked: set, spacing: np.ndarray, enough_mm: float) -> float:
+    """Longest geodesic distance from *start* into its side of the tree (never entering *blocked*),
+    stopping early once it reaches *enough_mm*."""
+    import heapq
+
+    best = {int(start): 0.0}
+    heap = [(0.0, int(start))]
+    far = 0.0
+    while heap:
+        d, n = heapq.heappop(heap)
+        if d > best.get(n, np.inf):
+            continue
+        far = max(far, d)
+        if far >= enough_mm:
+            return far
+        for m in tree.neighbors[n]:
+            if m in blocked:
+                continue
+            dm = d + _edge_mm(tree, n, m, spacing)
+            if dm < best.get(m, np.inf):
+                best[m] = dm
+                heapq.heappush(heap, (dm, m))
+    return far
+
+
+def _reachable_within(tree: SkeletonTree, start: int, blocked: set, spacing: np.ndarray, limit_mm: float) -> set:
+    """Skeleton nodes reachable from *start* within *limit_mm* without entering *blocked*."""
+    import heapq
+
+    best = {int(start): 0.0}
+    heap = [(0.0, int(start))]
+    while heap:
+        d, n = heapq.heappop(heap)
+        if d > best.get(n, np.inf):
+            continue
+        for m in tree.neighbors[n]:
+            if m in blocked:
+                continue
+            dm = d + _edge_mm(tree, n, m, spacing)
+            if dm <= limit_mm and dm < best.get(m, np.inf):
+                best[m] = dm
+                heapq.heappush(heap, (dm, m))
+    return set(best)
+
+
+def branch_direction(tree: SkeletonTree, inside: int, exit_node: int, spacing, window_mm: float,
+                     origin_mm: np.ndarray | None = None) -> tuple[Optional[np.ndarray], np.ndarray]:
+    """Direction of the branch that leaves a junction zone at *exit_node* (its zone neighbour is
+    *inside*): the principal axis of the skeleton points over the first *window_mm* of the branch,
+    oriented away from the junction. Walks through plain (degree-2) nodes and stops at the next
+    branch point or endpoint. Returns ``(unit vector or None, walked points in mm)``.
+
+    Fitting a line to a window of points rather than taking one end-to-end step avoids the
+    26-neighbour lattice directions a few voxels give (0, 35.3, 45, 54.7, 90 degrees...)."""
+    spacing = np.asarray(spacing, dtype=float)
+    prev, cur = int(inside), int(exit_node)
+    pts = [tree.pts_vox[cur].astype(float) * spacing]
+    arc = 0.0
+    while arc < window_mm:
+        nexts = [x for x in tree.neighbors[cur] if x != prev]
+        if len(nexts) != 1:
+            break
+        prev, cur = cur, nexts[0]
+        p = tree.pts_vox[cur].astype(float) * spacing
+        arc += float(np.linalg.norm(p - pts[-1]))
+        pts.append(p)
+    P = np.asarray(pts, dtype=float)
+    ref = tree.pts_vox[int(inside)].astype(float) * spacing if origin_mm is None else np.asarray(origin_mm, float)
+    if len(P) >= 3:
+        c = P.mean(axis=0)
+        v = np.linalg.svd(P - c, full_matrices=False)[2][0]
+        if np.dot(v, P[-1] - ref) < 0:
+            v = -v
+    else:
+        v = P[-1] - ref
+    return unit_vector(v), P
+
+
+def junction_clusters(tree: SkeletonTree, radii_mm: np.ndarray, spacing, dist_root: np.ndarray) -> list[dict]:
+    """Group the skeleton branch points into junctions: one bifurcation of a tubular vessel often
+    skeletonises into two or three branch points a voxel or two apart. Starting from the branch
+    point nearest the root, the junction zone is the skeleton within
+    ``max(BRANCH_ANGLE_JUNCTION_MM, local radius)`` of any of its branch points, grown until no
+    further branch point falls inside.
+
+    Each junction: ``members`` (branch point indices), ``owner`` (the member nearest the root),
+    ``zone`` (node set), ``radius_mm``, ``centre_mm``, ``exits`` ((inside, outside) node pairs where
+    branches leave the zone), ``parent_exit`` (the exit nearest the root, or None)."""
+    from nvitk.measure import morphometrics_config as _cfg
+
+    spacing = np.asarray(spacing, dtype=float)
+    r_min = float(getattr(_cfg, "BRANCH_ANGLE_JUNCTION_MM", 1.0))
+    bps = sorted((int(b) for b in tree.branchpoints), key=lambda b: (float(dist_root[b]), b))
+    bp_set = set(bps)
+    assigned: set = set()
+    out = []
+    for bp in bps:
+        if bp in assigned:
+            continue
+        members = {bp}
+        while True:
+            radius = max(r_min, float(np.nanmax([radii_mm[m] for m in members])))
+            zone = _skeleton_ball(tree, members, radius, spacing)
+            grown = (zone & bp_set) - assigned
+            if grown <= members:
+                break
+            members |= grown
+        assigned |= members
+        exits = [(n, m) for n in zone for m in tree.neighbors[n] if m not in zone]
+        parent_exit = None
+        root_inside = tree.root is not None and int(tree.root) in zone
+        if exits and not root_inside:
+            parent_exit = min(exits, key=lambda e: float(dist_root[e[1]]))
+        centre = np.mean([tree.pts_vox[m].astype(float) * spacing for m in members], axis=0)
+        out.append({"members": sorted(members), "owner": bp, "zone": zone, "radius_mm": radius, "centre_mm": centre,
+                    "exits": exits, "parent_exit": parent_exit})
+    return out
+
+
 def compute_branchpoint_metrics(label: int, component_id: int, tree: SkeletonTree, mask_bool: np.ndarray, spacing, vessel_info: VesselInfo) -> pd.DataFrame:
-    """Per-branchpoint table: parent/daughter EDT radii, area-conservation ratio, and daughter-pair angles."""
+    """Per-branchpoint table: parent/daughter EDT radii, area-conservation ratio, and daughter-pair angles.
+
+    Radii and the area ratio are probed at each skeleton branch point's own neighbours, as before.
+    The angles are per *junction* (:func:`junction_clusters`) and written on its ``owner`` row (the
+    other branch points of the same junction get NaN angles): each daughter's direction is fitted
+    over ``BRANCH_ANGLE_WINDOW_MM`` of its skeleton beyond the junction zone
+    (:func:`branch_direction`), and only daughters that extend at least
+    ``max(BRANCH_ANGLE_MIN_BRANCH_MM, 2 × the junction radius)`` beyond the zone, and that lead
+    away from the root, count, so skeletonisation spurs (end caps, wall bumps) and small skeleton
+    loops never make an angle; two daughters that meet again within 3 × the window (a hole in the
+    lumen) make no angle with each other."""
+    from nvitk.measure import morphometrics_config as _cfg
+
     if tree.root is None:
         return pd.DataFrame()
     spacing = np.asarray(spacing, dtype=float)
     dist_root = tree.dist_from_root_mm if tree.dist_from_root_mm is not None else dijkstra_dist_from_root(tree, tree.root, spacing)
     edt = ndi.distance_transform_edt(mask_bool, sampling=spacing)
+    node_r = np.asarray([float(edt[tuple(map(int, p))]) for p in tree.pts_vox], dtype=float)
+    window = float(getattr(_cfg, "BRANCH_ANGLE_WINDOW_MM", 3.0))
+    min_branch = float(getattr(_cfg, "BRANCH_ANGLE_MIN_BRANCH_MM", 2.0))
+    junction_of: dict[int, dict] = {}
+    for j_id, jn in enumerate(junction_clusters(tree, node_r, spacing, dist_root)):
+        jn["id"] = j_id
+        need = max(min_branch, 2.0 * jn["radius_mm"])
+        vecs, valid, outs = [], 0, []
+        for inside, outside in jn["exits"]:
+            if jn["parent_exit"] is not None and (inside, outside) == jn["parent_exit"]:
+                continue
+            if float(dist_root[outside]) <= float(dist_root[inside]):
+                continue  # runs back towards the root: a skeleton loop, not a daughter
+            if _branch_extent_mm(tree, outside, jn["zone"], spacing, need) < need:
+                continue  # a spur, not a branch
+            v, _ = branch_direction(tree, inside, outside, spacing, window, origin_mm=jn["centre_mm"])
+            if v is not None:
+                vecs.append(v)
+                outs.append(outside)
+                valid += 1
+        # two "daughters" that meet again just beyond the junction are a small loop of the mask
+        # (a hole in the lumen), not a bifurcation: no angle between them
+        reach = [_reachable_within(tree, o, jn["zone"], spacing, 3.0 * window) for o in outs]
+        angles = []
+        for i in range(len(vecs)):
+            for k in range(i + 1, len(vecs)):
+                if outs[k] in reach[i]:
+                    continue
+                angles.append(float(np.degrees(np.arccos(float(np.clip(np.dot(vecs[i], vecs[k]), -1.0, 1.0))))))
+        jn["angles"] = angles
+        jn["n_valid"] = valid
+        for m in jn["members"]:
+            junction_of[m] = jn
     rows = []
     for bp in tree.branchpoints:
         bp_mm = tree.pts_vox[bp].astype(float) * spacing
         parent_nbrs = [n for n in tree.neighbors[bp] if dist_root[n] < dist_root[bp]]
         daughter_nbrs = [n for n in tree.neighbors[bp] if dist_root[n] > dist_root[bp]]
-        if not daughter_nbrs:
+        jn = junction_of.get(int(bp))
+        owner = jn is not None and int(jn["owner"]) == int(bp)
+        if not daughter_nbrs and not (owner and jn["angles"]):
             continue
         parent_nbr = parent_nbrs[int(np.argmin([dist_root[x] for x in parent_nbrs]))] if parent_nbrs else None
         parent_radius = float(edt[tuple(map(int, tree.pts_vox[bp]))])
         if parent_nbr is not None:
             parent_probe = tree.pts_vox[parent_nbr]
             parent_radius = float(edt[tuple(map(int, parent_probe))])
-        daughter_radii = []
-        daughter_vectors = []
-        for dn in daughter_nbrs:
-            daughter_radii.append(float(edt[tuple(map(int, tree.pts_vox[dn]))]))
-            v = vector_from_node_along_neighbor(tree, bp, dn, spacing, n_steps=5)
-            if v is not None:
-                daughter_vectors.append(v)
-        angles = []
-        for i in range(len(daughter_vectors)):
-            for j in range(i + 1, len(daughter_vectors)):
-                dot = float(np.clip(np.dot(daughter_vectors[i], daughter_vectors[j]), -1.0, 1.0))
-                angles.append(float(np.degrees(np.arccos(dot))))
+        daughter_radii = [float(edt[tuple(map(int, tree.pts_vox[dn]))]) for dn in daughter_nbrs]
+        angles = list(jn["angles"]) if owner else []
         daughter_radii = np.asarray(daughter_radii, dtype=float)
         area_ratio = float(np.nansum(daughter_radii ** 2) / (parent_radius ** 2)) if parent_radius > 1e-8 else np.nan
         rows.append({
@@ -262,5 +440,9 @@ def compute_branchpoint_metrics(label: int, component_id: int, tree: SkeletonTre
             "daughter_pair_angles_deg_json": json.dumps(angles),
             "daughter_pair_angle_min_deg": float(np.nanmin(angles)) if angles else np.nan,
             "daughter_pair_angle_max_deg": float(np.nanmax(angles)) if angles else np.nan,
+            "junction_id": int(jn["id"]) if jn is not None else -1,
+            "junction_owner": bool(owner),
+            "junction_n_branchpoints": int(len(jn["members"])) if jn is not None else 1,
+            "junction_n_branches": int(jn["n_valid"]) if owner else np.nan,
         })
     return pd.DataFrame(rows)

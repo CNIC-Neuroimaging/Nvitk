@@ -46,12 +46,6 @@ TREE_VESSELNESS_KEEP_PERCENTILE_DEFAULT: float = 55.0
 _GMM_MAX_FIT_SAMPLES: int = 200_000
 _BLAS_THREAD_CAP: int = 8
 
-# Backward-compatible aliases used by neurovasq distal expand.
-_DISTAL_HYST_LOW_FACTOR_DEFAULT = HYST_LOW_FACTOR_DEFAULT
-_DISTAL_HYST_HIGH_FACTOR_DEFAULT = HYST_HIGH_FACTOR_DEFAULT
-_DISTAL_FRANGI_SIGMAS_DEFAULT = FRANGI_SIGMAS_DEFAULT
-_DISTAL_MIN_TREE_CC_VOXELS = MIN_TREE_CC_VOXELS_DEFAULT
-
 
 @contextmanager
 def _blas_thread_limit(n_threads: int = _BLAS_THREAD_CAP) -> Iterator[None]:
@@ -691,9 +685,6 @@ __all__ = [
     "HYST_LOW_FACTOR_DEFAULT",
     "MIN_TREE_CC_VOXELS_DEFAULT",
     "TREE_VESSELNESS_KEEP_PERCENTILE_DEFAULT",
-    "_DISTAL_FRANGI_SIGMAS_DEFAULT",
-    "_DISTAL_HYST_HIGH_FACTOR_DEFAULT",
-    "_DISTAL_HYST_LOW_FACTOR_DEFAULT",
     "apply_hysteresis_threshold_3d",
     "blood_flood",
     "blood_flood_from_scratch",

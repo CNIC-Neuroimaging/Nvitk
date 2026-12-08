@@ -65,10 +65,7 @@ import sys
 
 import click
 
-from nvitk.cluster.remote_submit import prompt_ssh_credentials, run_sge_script_ssh_capture
-from nvitk.cluster.sge import write_script_header
-from nvitk.cluster.sge_chunk import parse_sge_submission_job_ids
-from nvitk.cluster.sge_remote import publish_sge_driver_script, resolve_sge_script_paths
+from nvitk.cluster.remote_submit import prompt_ssh_credentials
 from nvitk.core.click_backend import backend_click_option
 from nvitk.core.click_config import config_dir_click_option
 from nvitk.core.logger import Logger, PipelineRunTracker

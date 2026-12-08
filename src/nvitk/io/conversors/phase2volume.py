@@ -459,13 +459,6 @@ def _write_outputs(flow_dir: Path, outputs: dict[str, np.ndarray | None], metada
     return written
 
 
-def utc_now() -> str:
-    """Current UTC timestamp as an ISO-8601 string (for provenance metadata)."""
-    from nvitk.db.storage import utc_now_iso
-
-    return utc_now_iso()
-
-
 def process_patient(
     patient_dir: str | Path,
     *,

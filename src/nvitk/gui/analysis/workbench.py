@@ -1,17 +1,16 @@
-"""Analysis module: explore any table (database, Results, a file), edit it, plot it, model it.
+"""Tables & plots of the Statmodels window: explore any table, edit it, plot it, model it.
 
 * **Source**: a dataset table (``subjects``, ``clinical_measurements``, ``image_measurements``...,
-  wide-pivoted on request), the table shown in Results, or a CSV / Excel / Parquet file.
+  wide-pivoted on request), or a CSV / Excel / Parquet file.
 * **Table**: sortable, with a quick text filter and a pandas query; right-click a column header
   for its distinct values (tick the ones to keep), a numeric range, sorting and hiding, or a cell
   for *Only / Exclude this value* (:mod:`.column_filters`); the active filters show as chips.
   Cells are editable, and an edited dataset table can be written back (a confirmation shows how
   many rows change).
-* **Dataset**: the database button switches the working dataset for the whole GUI
+* **Dataset**: the database button switches the working dataset
   (:mod:`nvitk.gui.core.dataset_root`).
 * **Plot**: the :class:`~nvitk.gui.analysis.plot_builder.PlotBuilder` on the filtered rows.
-* **Statistical models**: the Statmodels launcher (mixed models, OLS, GLM, mediation...), as
-  before; its standalone window is kept while its tools move here.
+* **Statistical models**: *Model the table below* opens a Statmodels session on the rows shown.
 """
 
 from __future__ import annotations
@@ -161,7 +160,10 @@ class AnalysisWorkbench(QWidget):
         row.addWidget(refresh)
         source.add_layout(row)
         row = QHBoxLayout()
-        for text, slot in (("From Results", self._from_results), ("Open file…", self._open_file), ("Save as…", self._save_file)):
+        sources = [("Open file…", self._open_file), ("Save as…", self._save_file)]
+        if viewer is not None:  # the image GUI's Results tables
+            sources.insert(0, ("From Results", self._from_results))
+        for text, slot in sources:
             button = QPushButton(text)
             button.clicked.connect(slot)
             row.addWidget(button)

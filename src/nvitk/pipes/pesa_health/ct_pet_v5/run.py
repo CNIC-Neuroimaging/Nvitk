@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import shlex
 from pathlib import Path
-from typing import Any, Callable, TextIO
+from typing import TextIO
 
 import click
 
@@ -93,17 +93,6 @@ STAGE_MODULES: dict[str, str] = {
     "stage2": "nvitk.pipes.pesa_health.ct_pet_v5.stage2_postprocess",
     "stage3": "nvitk.pipes.pesa_health.ct_pet_v5.stage3_measure",
 }
-
-
-def _local_runner(stage: str) -> Callable[..., Any]:
-    """Return the local ``run_subject`` callable for *stage*; raises ``ValueError`` for unknown stages."""
-    if stage == "stage1":
-        return stage1_segment.run_subject
-    if stage == "stage2":
-        return stage2_postprocess.run_subject
-    if stage == "stage3":
-        return stage3_measure.run_subject
-    raise ValueError(f"Unknown stage '{stage}'")
 
 
 def _stage_resources(stage: str, *, device: str = "gpu") -> SgeResources:

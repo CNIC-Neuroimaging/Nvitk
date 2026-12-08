@@ -27,14 +27,17 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, Iterable
 
-from qtpy.QtCore import QEvent, QPoint, QSize, Qt, Signal
+from qtpy.QtCore import QEvent, QObject, QPoint, QSize, Qt, Signal
 from qtpy.QtWidgets import (
+    QBoxLayout,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QSizePolicy,
+    QSpacerItem,
+    QSplitter,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -180,6 +183,124 @@ class _ClickableHeader(QWidget):
         super().mousePressEvent(event)
 
 
+_QWIDGETSIZE_MAX = 16777215
+
+#: Stretch factor a folded section had in its box layout (given back when it opens).
+_STRETCH_ATTR = "_nvitk_open_stretch"
+#: Spacer put at the end of a box layout while nothing in it can take the spare height.
+_FILLER_ATTR = "_nvitk_section_filler"
+
+
+def _is_folded(widget: Any) -> bool:
+    """A folded section, or a splitter whose shown panes are all folded sections."""
+    if isinstance(widget, Section):
+        return not widget.is_expanded()
+    if isinstance(widget, QSplitter) and widget.orientation() == Qt.Vertical:
+        panes = [widget.widget(i) for i in range(widget.count())]
+        panes = [w for w in panes if not w.isHidden()]
+        return bool(panes) and all(isinstance(w, Section) and not w.is_expanded() for w in panes)
+    return False
+
+
+def _containing_box_layout(layout: Any, widget: QWidget) -> tuple[Any, int] | None:
+    """The vertical box layout (*layout* or one nested in it) holding *widget*, and its index."""
+    if layout is None:
+        return None
+    index = layout.indexOf(widget)
+    if index >= 0:
+        if isinstance(layout, QBoxLayout) and layout.direction() in (QBoxLayout.TopToBottom, QBoxLayout.BottomToTop):
+            return layout, index
+        return None
+    for i in range(layout.count()):
+        child = layout.itemAt(i).layout()
+        if child is not None:
+            found = _containing_box_layout(child, widget)
+            if found is not None:
+                return found
+    return None
+
+
+def _item_grows(item: Any) -> bool:
+    widget = item.widget()
+    if widget is not None and (widget.isHidden() or _is_folded(widget)):
+        return False
+    if item.spacerItem() is not None:
+        return False
+    return bool(item.expandingDirections() & Qt.Vertical)
+
+
+def _fit_box_layout(layout: QBoxLayout, index: int, widget: QWidget) -> None:
+    """A folded section (or splitter of them) gives up its stretch; while nothing left in
+    *layout* can take the spare height, a spacer at the end does, so the headers stay together
+    at the top."""
+    if not _is_folded(widget):
+        stretch = getattr(widget, _STRETCH_ATTR, None)
+        if stretch:
+            layout.setStretch(index, int(stretch))
+            setattr(widget, _STRETCH_ATTR, None)
+    elif layout.stretch(index) > 0:
+        setattr(widget, _STRETCH_ATTR, layout.stretch(index))
+        layout.setStretch(index, 0)
+    _sync_filler(layout)
+    _watch_filler(layout)
+
+
+def _sync_filler(layout: QBoxLayout) -> None:
+    """Put the end spacer in *layout* while it holds a folded section and nothing in it can take
+    the spare height; take it out as soon as something can (no-op when nothing changed)."""
+    filler = getattr(layout, _FILLER_ATTR, None)
+    items = [(i, layout.itemAt(i)) for i in range(layout.count())]
+    items = [(i, it) for i, it in items if it is not filler]
+
+    def _open(it: Any) -> bool:
+        w = it.widget()
+        return w is None or not (w.isHidden() or _is_folded(w))
+
+    takes_spare = any(layout.stretch(i) > 0 and _open(it) for i, it in items) or any(_item_grows(it) for _, it in items)
+    folded = any(_is_folded(it.widget()) for _, it in items if it.widget() is not None)
+    want = folded and not takes_spare
+    if want == (filler is not None):
+        return
+    if filler is not None:
+        at = next((i for i in range(layout.count()) if layout.itemAt(i) is filler), -1)
+        if at >= 0:
+            layout.takeAt(at)
+        setattr(layout, _FILLER_ATTR, None)
+    else:
+        filler = QSpacerItem(0, 0, QSizePolicy.Minimum, QSizePolicy.Expanding)
+        layout.addItem(filler)
+        setattr(layout, _FILLER_ATTR, filler)
+    layout.invalidate()
+
+
+class _FillerWatch(QObject):
+    """Re-checks a layout's end spacer whenever the layout is redone (a table shown later, a
+    page switched), so the spacer never shares the height with something that wants it."""
+
+    def __init__(self, layout: QBoxLayout, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._layout = layout
+
+    def eventFilter(self, obj: Any, event: Any) -> bool:  # noqa: N802 - Qt naming
+        if event.type() == QEvent.LayoutRequest:
+            try:
+                _sync_filler(self._layout)
+            except RuntimeError:  # layout deleted
+                pass
+        return False
+
+
+def _watch_filler(layout: QBoxLayout) -> None:
+    if getattr(layout, "_nvitk_filler_watch", None) is not None:
+        return
+    owner = layout.parentWidget()
+    if owner is None:
+        return
+    watch = _FillerWatch(layout, owner)
+    owner.installEventFilter(watch)
+    layout._nvitk_filler_watch = watch
+
+
 class Section(QWidget):
     """A collapsible group: header (chevron, icon, title, extras) over a body.
 
@@ -255,6 +376,8 @@ class Section(QWidget):
         self._body_layout.setSpacing(design.SPACE_TIGHT)
         root.addWidget(self._body)
 
+        self._fitted = False
+        self._split_size = 0
         self._apply_state()
         self._restyle()
         design.add_theme_listener(self._restyle)
@@ -276,6 +399,7 @@ class Section(QWidget):
     def add_header_widget(self, widget: QWidget) -> QWidget:
         """Put *widget* (a count, a badge, an action button) at the header's right end."""
         self._extras.addWidget(widget)
+        self._apply_state()  # a taller widget makes a taller folded header
         return widget
 
     def set_title(self, text: str) -> None:
@@ -326,6 +450,63 @@ class Section(QWidget):
         self._body.setVisible(self._expanded)
         name = "chevron_down" if self._expanded else "chevron_right"
         self._chevron.setPixmap(make_pixmap(name, 12, design.COLOR_MUTED))
+        # Folded, the section is its header and no taller: a layout or splitter sharing out
+        # spare height would otherwise hand it a share and draw the header in the middle of it.
+        if self._expanded:
+            self.setMaximumHeight(_QWIDGETSIZE_MAX)
+        else:
+            self.setMaximumHeight(max(self._header.sizeHint().height(), self._header.minimumSizeHint().height()))
+        self._fit_container()
+
+    def showEvent(self, event: Any) -> None:  # noqa: N802 - Qt naming
+        super().showEvent(event)
+        if not self._fitted:
+            # Placed in its layout / splitter after construction: fit it now it is there.
+            self._fitted = True
+            self._fit_container()
+
+    def _fit_container(self) -> None:
+        """Keep folded headers stacked at the top, in order, with the spare height going to the
+        open sections (or left empty below), whatever holds the section."""
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        item: QWidget = self
+        if isinstance(parent, QSplitter):
+            self._fit_splitter(parent)
+            # Every pane folded: the splitter itself shrinks to the headers, in its own layout.
+            item, parent = parent, parent.parentWidget()
+            if parent is None:
+                return
+        found = _containing_box_layout(parent.layout(), item)
+        if found is not None:
+            _fit_box_layout(*found, item)
+
+    def _fit_splitter(self, splitter: QSplitter) -> None:
+        index = splitter.indexOf(self)
+        if index < 0 or splitter.orientation() != Qt.Vertical:
+            return
+        sizes = splitter.sizes()
+        if not self._expanded:
+            if sizes[index] > self.maximumHeight():
+                self._split_size = sizes[index]
+            return
+        # Opening again: take back the height it had (or a fair share) from the open siblings.
+        others = [
+            j for j in range(splitter.count())
+            if j != index and not splitter.widget(j).isHidden() and not _is_folded(splitter.widget(j))
+        ]
+        if not others or sum(sizes) <= 0:
+            return
+        pool = sum(sizes[j] for j in others) + sizes[index]
+        want = self._split_size or pool // (len(others) + 1)
+        want = int(max(min(want, pool - 60 * len(others)), self.minimumSizeHint().height()))
+        rest = max(pool - want, 0)
+        held = sum(sizes[j] for j in others) or 1
+        for j in others:
+            sizes[j] = int(rest * sizes[j] / held)
+        sizes[index] = want
+        splitter.setSizes(sizes)
 
     def _restyle(self) -> None:
         color = _hue_color(self._hue, design.COLOR_BORDER_STRONG)

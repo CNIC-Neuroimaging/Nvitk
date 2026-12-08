@@ -13,8 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable
 
-from nvitk.core.array import to_numpy
-from nvitk.transform.resampling import resample_mask_to_pet, resample_pet_to_mask, resample_to
+from nvitk.transform.resampling import resample_mask_to_pet, resample_pet_to_mask
 from nvitk.types import Image
 
 from .compare import correlation_stats

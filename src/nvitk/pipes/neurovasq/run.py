@@ -37,7 +37,6 @@ from typing import Any, TextIO
 
 import click
 
-import nvitk
 from nvitk.cluster.remote_submit import run_sge_script_ssh_capture
 from nvitk.cluster.sge_chunk import (
     drip_submit_subjects,
@@ -54,7 +53,6 @@ from nvitk.cluster.sge import (
     build_singularity_command,
     emit_array_job_block,
     python_module_argv,
-    submit_stage,
     write_script_header,
 )
 from nvitk.core.click_backend import backend_click_option, sge_backend_env
@@ -241,66 +239,6 @@ def _build_stage0_convert_command(
         extra_env=sge_backend_env(binds.src, backend),
     )
     return build_singularity_command(spec, paths)
-
-
-def _emit_stage0_convert(
-    fh: TextIO,
-    subject: str,
-    *,
-    dicom_root: Path,
-    nifti_root: Path,
-    container: Path,
-    src_dir: Path,
-    compute_phase_derived: bool,
-    skip_existing: bool,
-    phase_background_correction: bool,
-    phase_bg_poly_order: int,
-    phase_bg_static_percentile: float,
-    backend: str = "gpu",
-) -> str:
-    """Append one stage0_c :func:`~nvitk.cluster.sge.submit_stage` block; return job id."""
-    binds = SingularityBinds()
-    cmd_parts: list[str] = [
-        *python_module_argv("nvitk.pipes.neurovasq.stage0_convert"),
-        "--backend",
-        shlex.quote(backend),
-        "--subject",
-        shlex.quote(subject),
-        "--dicom-root",
-        shlex.quote(binds.data),
-        "--nifti-root",
-        shlex.quote(binds.output),
-        "--phase-bg-poly-order",
-        str(int(phase_bg_poly_order)),
-        "--phase-bg-static-percentile",
-        str(float(phase_bg_static_percentile)),
-    ]
-    if compute_phase_derived:
-        cmd_parts.append("--compute-phase-derived")
-    if phase_background_correction:
-        cmd_parts.append("--phase-background-correction")
-    if skip_existing:
-        cmd_parts.append("--skip-existing")
-    python_cmd = " ".join(cmd_parts)
-
-    paths = ClusterPaths(
-        src=src_dir,
-        container=container,
-        models=None,
-        data_root=dicom_root,
-        output_root=nifti_root,
-        log_dir=cfg.SGE_LOG_DIR,
-        err_dir=cfg.SGE_ERR_DIR,
-    )
-    spec = StageSpec(
-        job_name=f"{cfg.SGE_JOB_PREFIX}_stage0c_{subject}",
-        python_cmd=python_cmd,
-        resources=sge_neurovasq_stage_resources(backend),
-        binds=binds,
-        use_nv=sge_stage_use_nv(backend),
-        extra_env=sge_backend_env(binds.src, backend),
-    )
-    return submit_stage(spec, paths, emit=fh)
 
 
 def _emit_neurovasq_sge_subjects_for_chunk(
@@ -758,7 +696,6 @@ def _emit_neurovasq_sge_subjects_for_chunk(
             log.exception(f"[{subj}] array emit skipped: {exc}")
 
     return jobs_emitted
-
 
 
 _SGE_SCRIPT_SUBJECT_TOKEN = re.compile(r"[^\w.-]+")

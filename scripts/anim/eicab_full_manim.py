@@ -16,6 +16,7 @@ manim only.
 Render (manim environment; ``--no-text`` keeps every caption, legend and inset but transparent)::
 
     EF_FAST=1 python scripts/anim/eicab_full_manim.py -ql --fps 15
+    python scripts/anim/eicab_full_manim.py -qh --fps 30 --paper --keyframes media/paper_keyframes
     python scripts/anim/eicab_full_manim.py -qh --fps 30              # -> eicab_full.mp4
     python scripts/anim/eicab_full_manim.py -qk --fps 30              # 4K
     python scripts/anim/eicab_full_manim.py -qh --fps 30 --no-text    # -> eicab_full_notext.mp4
@@ -79,6 +80,12 @@ class EicabFull(GLScene):
         extent = float(np.ptp(wb_pts, axis=0)[:2].max())
         dist = extent / (2 * np.tan(np.radians(12))) * 1.05
         self.set_camera(target=centre, distance=dist * 1.25, phi=72, theta=92, fov=24, shift=SHIFT)
+        # figure stills (--keyframes): one fixed viewpoint, so the panels compare
+        PV = dict(target=centre, distance=dist * 1.3, phi=72, theta=92, shift=(0.0, 0.0))
+
+        def key(stage: str, extra: list | None = None) -> list[tuple[str, str]]:
+            ids = sorted(set(np.unique(lab[stage])) - {0})
+            return [(EICAB_NAMES[i], EICAB_COLORS[i]) for i in ids if i in EICAB_NAMES] + list(extra or [])
 
         def style(stage: str, op: float = 1.0) -> tuple:
             lb = lab[stage]
@@ -115,6 +122,7 @@ class EicabFull(GLScene):
             ("shown as a maximum-intensity projection, turning", INK_SOFT, 18),
         ])
         self.swap(card, cap0)
+        self.keyframe("tof_mip", view=PV)
         self.hold(T(2.5))
 
         # ---------------------------------------------------------------- 1 · eICAB
@@ -143,6 +151,7 @@ class EicabFull(GLScene):
         self.move_camera(run_time=T(1.6), target=c_raw, distance=dist * 0.78,
                          extra=[])
         self.animate_gl(lambda f: setattr(mip, "opacity", 0.9 - 0.55 * f), run_time=T(1.0))
+        self.keyframe("eicab_raw", legend=key("raw"), view=PV)
         self.hold(T(1.6))
 
         # ---------------------------------------------------------------- 2 · re-segmentation
@@ -163,10 +172,12 @@ class EicabFull(GLScene):
         sc, so, ss = style("reseg")
         flash = np.where(peel[:, None], rgb(REMOVED), np.where(grow[:, None], rgb(ADDED), rc))
         self.voxel_transition(vox, flash, run_time=T(0.7))
+        self.keyframe("reseg_change", legend=[("removed", REMOVED), ("added", ADDED)], view=PV)
         # outer shell first: delay by depth inside eICAB's mask
         self.voxel_transition(vox, sc, so, np.where(peel, 0.15, ss), run_time=T(3.6), delay=depth, lag=0.7,
                               extra=[FadeOut(leg)])
         leg = legend(sorted(set(np.unique(lab["reseg"])) - {0}))
+        self.keyframe("reseg", legend=key("reseg"), view=PV)
         self.play(FadeIn(leg), run_time=T(0.4))
         self.hold(T(1.2))
         self.play(FadeOut(img), run_time=T(0.4))
@@ -200,6 +211,8 @@ class EicabFull(GLScene):
         ec, eo, es = style("loopfill")
         self.voxel_transition(vox, ec, eo, es, run_time=T(3.2), delay=np.where(new, ext_order, -1.0), lag=0.8,
                               glow="#FFFFFF", glow_strength=0.6)
+        self.keyframe("ica_extension", legend=key("loopfill", [("minimum-cost path", PATH)]),
+                      view=dict(PV, target=c2, distance=dist * 1.3, phi=80))
 
         def fade_out(f: float) -> None:
             route.opacity = 1.0 - f
@@ -223,6 +236,7 @@ class EicabFull(GLScene):
         t_rgb = np.where(tree[:, None], rgb(GHOST), lc)
         self.voxel_transition(vox, t_rgb, t_op, np.where(tree, 0.7, ls), run_time=T(1.6), delay=-world[:, 2],
                               lag=0.5)
+        self.keyframe("distal_tree", legend=key("loopfill", [("vesselness tree", GHOST)]), view=PV)
         self.hold(T(0.6))
         # the fronts: tree voxels take their owner's colour in the order the fronts reached them
         won = tree & (owner > 0)
@@ -230,12 +244,14 @@ class EicabFull(GLScene):
         f_op = np.where(won, 0.9, t_op)
         self.voxel_transition(vox, f_rgb, f_op, np.where(won, 0.8, np.where(tree, 0.7, ls)), run_time=T(6.0),
                               delay=np.where(won, arrival, -1.0), lag=0.92, glow="#FFD25A", glow_strength=0.8)
+        self.keyframe("distal_fronts", legend=key("loopfill"), view=PV)
         # the lumen around each claimed path, written as A2 / M2 (no separate step)
         leg2 = legend(sorted(set(np.unique(lab["wb"])) - {0}))
         wc, wo, ws = style("wb")
         newd = (lab["wb"] > 0) & (lab["loopfill"] == 0)
         self.voxel_transition(vox, wc, wo, ws, run_time=T(2.2), delay=np.where(newd, grow_order, -1.0), lag=0.6,
                               extra=[FadeOut(leg), FadeIn(leg2)])
+        self.keyframe("wb_pp", legend=key("wb"), view=PV)
         self.hold(T(1.2))
 
         # ---------------------------------------------------------------- 5 · siphon correction (quick)
@@ -254,8 +270,10 @@ class EicabFull(GLScene):
         cc, co, cs = style("cw")
         dimmed = (lab["wb"] > 0) & (lab["cw"] == 0)
         self.voxel_transition(vox, wc, np.where(dimmed, 0.12, wo), ws, run_time=T(1.4))
+        self.keyframe("cw_pp", legend=key("cw"), view=PV)
         self.hold(T(1.6))
         self.voxel_transition(vox, wc, wo, ws, run_time=T(1.4))
+        self.poster()  # paper render opens on the full post-processed WB mask
         self.hold(T(2.5))
         self.play(FadeOut(cap8), FadeOut(leg2), run_time=T(1.0))
         self.hold(T(0.5))
@@ -335,6 +353,8 @@ class EicabFull(GLScene):
         self.orbit(0.0)
         th = self.cam.theta + ((th - self.cam.theta + 180.0) % 360.0 - 180.0)
         ext = float(np.ptp(cen, axis=0).max())
+        SV = dict(target=loop.mean(0), distance=ext / (2 * np.tan(np.radians(12))) * 1.15, phi=ph, theta=th,
+                  shift=(0.0, 0.0))
         m0 = mip.opacity
         op0 = np.array(vox.op)
 
@@ -352,6 +372,7 @@ class EicabFull(GLScene):
         self.animate_gl(lambda f: (setattr(ring, "progress", f), setattr(cl_b, "progress", f),
                                    ica.set(op=(np.where(occ_raw, 0.35 + 0.6 * t, 0) * (1 - f) + base_op * f)
                                            .astype("f4"))), run_time=T(1.4))
+        self.keyframe("siphon_loop", legend=[("loop", "#1B1D23"), ("centerline (before)", "#DE4133")], view=SV)
         say(f"a centerline shortcuts across: {sm['cl_before_mm']} mm", "#DE4133")
         self.hold(T(0.8))
         # pretess
@@ -363,12 +384,14 @@ class EicabFull(GLScene):
         say(f"bridge {sm['bridge_mm']} mm across the contact, curl {sm['curl_mm']} mm", "#8E44AD")
         self.animate_gl(lambda f: (setattr(arcs_b, "opacity", f), contact.set(op=np.full(len(contact), f, "f4"))),
                         run_time=T(0.8))
+        self.keyframe("siphon_contact", legend=[("bridge", "#8E44AD"), ("contact", "#E8443A")], view=SV)
         self.hold(T(0.6))
         # cost field
         say("cost per voxel: bright lumen dear, wall and contact cheap", "#B7860B")
         w_op = np.where(occ_pre, np.where(wn < 0.25, 0.85, 0.3 + 0.45 * wn), 0.0).astype("f4")
         self.voxel_transition(ica, w_rgb, w_op, run_time=T(1.2),
                               hook=lambda f: setattr(ring, "opacity", 1.0 - f))
+        self.keyframe("siphon_cost", view=SV)
         self.hold(T(0.6))
         # open the ring, source / sink
         say("ring opened opposite the contact: source / sink beside it", "#2E9E4F")
@@ -380,6 +403,7 @@ class EicabFull(GLScene):
         say(f"minimum vertex cut: {sm['cut_voxels']} voxels = {sm['cut_mm3']} mm³", CUT)
         self.voxel_transition(ica, o_rgb, (o_op * 0.3).astype("f4"), run_time=T(0.6),
                               hook=lambda f: cutv.set(op=np.full(len(cutv), f, "f4")))
+        self.keyframe("siphon_cut", legend=[("source", "#2E9E4F"), ("sink", "#2F7FD6"), ("cut", CUT)], view=SV)
         self.hold(T(1.0))
         # accept
         new_b = Text(str(sm["betti_repaired"]["beta1"]), font=FONT, weight=BOLD, color=ADDED, font_size=34)
@@ -397,6 +421,7 @@ class EicabFull(GLScene):
                               extra=[FadeOut(beta[1]), FadeIn(new_b)])
         say(f"opened: the centerline follows the curl, {sm['cl_after_mm']} mm", ADDED)
         self.animate_gl(lambda f: setattr(cl_a, "progress", f), run_time=T(1.4))
+        self.keyframe("siphon_open", legend=[("centerline (after)", "#2E9E4F")], view=SV)
         self.hold(T(1.0))
 
         # back to the tree

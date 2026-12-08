@@ -818,7 +818,6 @@ def plot_mixedlm_params(
         the same all-level estimate in each of them. Raises when no level maps to a known region.
     """
     import matplotlib.pyplot as plt
-    import seaborn as sns
 
     df = df_fit.copy()
     covariate_refs = dict(covariate_refs or {})

@@ -53,7 +53,7 @@ import os
 import shlex
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Sequence, TextIO
+from typing import Any, Iterable, Sequence, TextIO
 
 import nvitk
 from nvitk.cluster.sge import (

@@ -115,8 +115,10 @@ def component_tables(
     vessel["n_bifurcations"] = int(len(junctions))
     if branch_df is not None and not branch_df.empty:
         if "daughter_pair_angle_min_deg" in branch_df:
-            vessel["branching_angle_min_deg"] = float(np.nanmin(branch_df["daughter_pair_angle_min_deg"]))
-            vessel["branching_angle_max_deg"] = float(np.nanmax(branch_df["daughter_pair_angle_max_deg"]))
+            lo = branch_df["daughter_pair_angle_min_deg"].dropna()
+            hi = branch_df["daughter_pair_angle_max_deg"].dropna()
+            vessel["branching_angle_min_deg"] = float(lo.min()) if len(lo) else np.nan
+            vessel["branching_angle_max_deg"] = float(hi.max()) if len(hi) else np.nan
         if "daughter_area_ratio_sum_r2_over_parent_r2" in branch_df:
             vessel["murray_area_ratio_median"] = float(np.nanmedian(branch_df["daughter_area_ratio_sum_r2_over_parent_r2"]))
     for key in ("volume_mm3", "surface_area_mm2", "mesh_volume_mm3"):

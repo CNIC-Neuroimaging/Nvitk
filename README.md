@@ -173,7 +173,7 @@ defaults in `.nvitk/sge.json`.
 | Command | Purpose |
 |---|---|
 | `nvitk` (alias `nvitk-gui`) | Napari workbench — Tool catalog dock (imaging | mesh), pipeline export, ... |
-| `nvitk-statsmodels` | Statistical modeling workbench as a standalone window (deprecated: use `nvitk` → Analysis → Statistical models) |
+| `nvitk-statmodels` | Data and analysis application: dataset setup and imports, tables and plots, statistical models (alias `nvitk-statsmodels`) |
  
 ### General
  

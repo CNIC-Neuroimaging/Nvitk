@@ -41,12 +41,31 @@ cross-section maps and ray-marched MIPs of the TOF / 4D-flow angiograms, at a fe
 | `neurovasq_pipeline` | `NeuroVasQPipeline` | stages 2-5: TOF and 4D-flow angiograms misaligned → the rigid FLIRT transform applied gradually → the labels in the 4D-flow grid with their centerlines and the named sinuses → stage 4: local threshold, trunk region growing, the blood flood (tree + watershed wave), siphon cut → stage 5 LOC planes |
 | `hemo` | `FlowHemodynamics` | stage 6 in general: velocity arrows pulsing through the cardiac cycle (cardiac clock) → particle pathlines → one LOC: live through-plane speed map + arrows, Q(t), PI / RI → all LOCs + mean-flow chart → dense stations coloured by PI, quality gate, PITC fit → the pulse wave travelling along the left ICA tree, beside its PWV plot: each station's cross-correlation delay vs distance (quality-excluded grey, MAD outliers open) and the area-weighted fit `pwv_fielding_m_s` |
 
-The stenosis example ships only its `eicab/` outputs. The neurovasq stages 2-6 were run locally for
-the animations (`python -m nvitk.pipes.neurovasq.run --stages stage2,stage3,stage4,stage5,stage6
---subjects PESA1108809 --nifti-root ~/DATA/PESA-Brain/Morphometrics/DATA --output-root <scratch>
---submit local --backend cpu`, with the example's `eicab/` copied under `<scratch>/PESA1108809/`),
-and the pipeline / hemodynamics precomputes take a `--root` holding `eicab/`, `4DFlow/` and
-`neurovasq/stage*` (symlinks are fine).
+The stenosis example ships only its `eicab/` outputs. On 2026-12-04, after the stage-0/6 velocity
+background fix, signed flow and millimetre planes, the stage-0 derivatives and stages 2-6 were
+re-run for the animations, on a scratch copy of the subject's NIfTIs (the phase folders and `TOF/`
+from `~/DATA/PESA-Brain/Morphometrics/DATA/PESA1108809`), with the example's `eicab/` copied
+under `<out>/PESA1108809/`:
+
+```bash
+python -m nvitk.pipes.neurovasq.run --stages stage0_c,stage2,stage3,stage4,stage5,stage6 --stage0-derived-only \
+    --subjects PESA1108809 --nifti-root <nifti> --output-root <out> --submit local --backend cpu --no-remote
+```
+
+The run takes about 6 min. The pipeline and hemodynamics precomputes take a `--root` holding
+`eicab/`, `4DFlow/` and `neurovasq/stage*`; symlinks are fine. Here that root is
+`<out>/PESA1108809`, with `4DFlow` linked to the scratch NIfTIs.
+
+`hemo_precompute.py` measures with stage 6's own helpers:
+
+- the velocity background correction;
+- `FlowDirection`;
+- `run_loc_measurements`;
+- `compute_vessel_hemodynamics` with the stage-3 polylines.
+
+The precomputes check their results against the run they read. The stages 2-5 precompute
+reproduces `seg_4dflow` voxel for voxel. In the hemodynamics precompute, the LOC flows differ from
+`loc_measurements.csv` by 0.0 ml/s, and the refitted PWV equals `vessel_hemodynamics.csv`.
 
 Shared modules: `gl_render.py` (headless moderngl/EGL renderer: instanced cubes, spheres and
 arrows, meshes, tubes revealed along their length, textured quads, volume MIP; opaque first, then
@@ -100,6 +119,81 @@ per-vessel table, the re-segmentation inset and the siphon's β₁ counter (`GLS
 Both versions stay frame for frame in step. The four
 `.npz` files are git-ignored: they hold image volumes (TOF, CD, velocities) and are 5-20 MB;
 regenerate them with the precomputes. The example subject's identifier is shown nowhere.
+
+### Paper version: supplementary videos and figure panels
+
+`--paper` renders the four NeuroVasQ scenes directly, for a journal's supplementary videos
+(`<name>_paper.mp4`):
+
+- No title card, and each caption is cut to its step name ("Stage 4 · Region growing ...").
+- Animations run at 0.6 and holds at 0.4 of their time (`PAPER_PLAY` / `PAPER_HOLD` in `gl_scene.py`).
+- Everything else stays: colour keys, plots and their titles, results, 3D name tags and step notes.
+- Text stays in DejaVu Sans: manim's `Text` spaces Liberation Sans unevenly.
+- The video opens on a poster frame, because the journal shows the first frame as the video's still
+  in the PDF. Each scene calls `GLScene.poster()` at its most representative state:
+  - eICAB: the full WB_pp mask;
+  - stages 2–5: the 4D-flow segmentation with the LOC planes;
+  - stage 6: the velocity field at peak systole;
+  - stage 7: the per-vessel surfaces with their table.
+
+  After the render, ffmpeg puts that frame first: it is held 1.5 s, then cross-faded into the
+  start over 0.5 s (`POSTER_SECONDS` / `POSTER_FADE`). The frame is also saved as
+  `<name>_paper_poster.png` for submission systems that ask for a still. Normal renders are unchanged.
+
+`--keyframes DIR` also writes the stills each scene marks with `GLScene.keyframe`. Each still is a
+3840 × 2160 PNG of the 3D layer only, without the manim text. Its JSON sidecar holds:
+
+- the colour key;
+- 3D labels projected to pixels;
+- the camera;
+- the numbers behind the scene's plots.
+
+The stills use fixed viewpoints, so the panels of a figure compare. `paper_figures.py` (nvitk
+environment: matplotlib + Pillow) lays them out as figure drafts. These follow Nature Portfolio
+specs:
+
+- 183 mm wide, ≤ 170 mm tall;
+- Arial/Liberation Sans, 5-7 pt text, panel letters 8 pt bold;
+- 0.5 pt lines, editable TrueType-42 text;
+- 3D panels embedded at 600 dpi at print size;
+- the plots redrawn as vector graphics.
+
+```bash
+# manim environment: four paper videos + their stills (~1 min each at 1080p)
+for s in eicab_full neurovasq_pipeline hemo morpho; do
+  python scripts/anim/${s}_manim.py -qh --fps 30 --paper --keyframes media/paper_keyframes
+done
+# nvitk environment: media/paper_figures/<figure>.pdf + .png previews
+python scripts/anim/paper_figures.py
+```
+
+Fig. 1 (both branches) is `paper_fig1_overview.py`: row a TOF, row b 4D flow, sharing four columns
+(acquisition, angiographic views, segmentation, measurements), with the TOF → CD registration
+bridging the rows in column 3 and the hemodynamics split into per vessel and per tree. It uses the
+same keyframes plus 2D images (4D-flow magnitude and velocity encodings, TOF and CD MIPs) read once
+from the subject's NIfTI (`--nifti <subject> --seg <seg_4dflow.nii.gz>`) into `fig1_inputs.npz`;
+rebuild the cache after 2026-12-08 (it gained the CD coronal and sagittal MIPs). It writes a PDF, a PNG and
+an SVG with live text, for Illustrator.
+
+The figure list (panels, headings, row heights) is `FIGURES` in `paper_figures.py`. Keyframes are a
+no-op without `--keyframes` / `ANIM_KEYFRAMES`, so the normal renders are unchanged.
+
+Figs 2-7 of the Methods draft are drawn panel by panel, each panel its own SVG / PDF / PNG, for
+composing in Illustrator. `paper_methods_data.py` reads the pipeline outputs, runs the library where a
+panel shows what a function does, and caches only what is drawn (`<cache>/figN.npz`).
+`paper_methods_panels.py` draws from the caches and needs only matplotlib:
+
+```bash
+# nvitk environment, from the repository root (sources: the module docstring / --help)
+PYTHONPATH=src python scripts/anim/paper_methods_data.py --cache <out>/cache [--only fig2 ...]
+python scripts/anim/paper_methods_panels.py --cache <out>/cache --out <out> [--only fig2 ...]
+```
+
+The 3D views are depth-shaded surface renders, computed with numpy and no GL.
+`paper_angle_features.py --out <folder>` (same environment, `PYTHONPATH=src`) draws how the stage-7
+angle features are measured, panel by panel, with the library functions. It uses PESA1108809's left
+ICA and a synthetic Y vessel for the branching angle. Fig. 7 needs the
+cohort rerun: until then it is drawn from simulated data, tagged in the panel and in the file name.
 
 ## PESA-Health: Dixon MRI and CT-PET (`pesa_dixon_*.py`, `pesa_ctpet_*.py`)
 

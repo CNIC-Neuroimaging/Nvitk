@@ -22,7 +22,7 @@ Matplotlib figure.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import Any, Callable
+from typing import Callable
 
 import numpy as np
 

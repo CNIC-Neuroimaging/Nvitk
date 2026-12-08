@@ -227,15 +227,6 @@ def normalize_string(value: Any) -> str | None:
     return text or None
 
 
-def ensure_string_columns(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
-    """Cast existing *columns* to pandas ``string`` dtype."""
-    out = df.copy()
-    for column in columns:
-        if column in out.columns:
-            out[column] = out[column].astype("string")
-    return out
-
-
 def json_dumps(value: Any) -> str:
     """Stable JSON for hashing or sidecars (sorted keys, ASCII)."""
     return json.dumps(value, ensure_ascii=True, sort_keys=True)

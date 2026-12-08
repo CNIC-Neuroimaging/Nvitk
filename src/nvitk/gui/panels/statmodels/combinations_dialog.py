@@ -23,7 +23,6 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 import pandas as pd
-from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QCheckBox,
     QComboBox,

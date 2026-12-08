@@ -27,7 +27,6 @@ from qtpy.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QFrame,
-    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,

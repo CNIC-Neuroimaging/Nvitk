@@ -84,7 +84,6 @@ from nvitk.stats.r_gam import (
     fit_mrf,
     gam_backend_status,
     mrf_field_frame,
-    plot_mrf_field,
     plot_mrf_graph,
 )
 from nvitk.stats.pairwise import (
@@ -116,9 +115,6 @@ from nvitk.stats.sem import (
     SEM_ESTIMATORS,
     SemSpec,
     fit_sem,
-    path_effects,
-    plot_sem_network,
-    plot_sem_paths,
     resolve_network_syntax,
     sem_backend_status,
     sem_paths_frame,
@@ -195,7 +191,7 @@ from nvitk.stats.mediation import (
 )
 
 from nvitk.gui.core.flow_layout import FlowRow
-from nvitk.gui.core.geometry import cap_minimum_size, fit_to_screen
+from nvitk.gui.core.geometry import fit_to_screen
 from nvitk.stats.brain_map import BRAIN_ATLASES, BRAIN_SURFACES, BRAIN_VIEWS
 from nvitk.stats.voxelwise_map import (
     VIEW_KINDS as VOXELWISE_VIEW_KINDS,

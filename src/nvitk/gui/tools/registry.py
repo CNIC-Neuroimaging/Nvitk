@@ -1238,7 +1238,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "viz_vessel_cpr",
         "Visualization",
-        "Vessel CPR (flattened vessel)",
+        "Vessel CPR: straightened vessel",
         (
             ParamSpec("image_layer", "Intensity image (optional)", "layer", ""),
             ParamSpec("wall_layer", "Wall mask (optional)", "layer", ""),
@@ -1279,7 +1279,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "viz_pet_hotspots",
         "Visualization",
-        "PET / SUV hotspots (Napari)",
+        "PET hotspots (SUV)",
         (
             ParamSpec("reference_layer", "Intensity / SUV layer", "layer", ""),
             ParamSpec("hotspot", "Hotspot mode", "choice", "top_percent", choices=("top_percent", "top_k", "threshold")),
@@ -1301,7 +1301,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "viz_flowshow",
         "Visualization",
-        "4D flow vectors (Napari)",
+        "4D flow velocity vectors",
         (
             ParamSpec("ap_layer", "AP phase layer", "layer", ""),
             ParamSpec("rl_layer", "RL phase layer", "layer", ""),
@@ -1332,7 +1332,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "viz_flow_traces",
         "Visualization",
-        "4D Flow particle tracing (VMTK)",
+        "4D flow pathlines and particles",
         (
             ParamSpec("ap_layer", "AP phase layer", "layer", ""),
             ParamSpec("rl_layer", "RL phase layer", "layer", ""),
@@ -1445,7 +1445,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "viz_vessel_cross_sections",
         "Visualization",
-        "Vessel cross-sections",
+        "Vessel cross-sections along the centerline",
         (
             ParamSpec("cd_layer", "Complex difference image layer", "layer", ""),
             ParamSpec("ap_layer", "AP phase layer", "layer", ""),
@@ -1493,7 +1493,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "viz_vessel_hemo",
         "Visualization",
-        "PITC / PWV hemodynamics",
+        "Pulse-wave timing and PWV",
         (
             ParamSpec("ap_layer", "AP phase layer", "layer", ""),
             ParamSpec("rl_layer", "RL phase layer", "layer", ""),
@@ -1556,7 +1556,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "viz_tof_morphometrics",
         "Visualization",
-        "TOF morphometrics (stage7)",
+        "TOF morphometrics: calibre, tortuosity, lesions",
         (
             ParamSpec(
                 "stage7_dir",
@@ -2128,7 +2128,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "neurovasq_locs",
         "Measure",
-        "NeuroVasQ LOCs (generate / load CSV)",
+        "Measurement planes: generate or load",
         (
             ParamSpec("loc_mode", "LOC mode", "choice", "load_csv", choices=("load_csv", "generate")),
             ParamSpec("locs_csv", "LOCs CSV path", "str", ""),
@@ -2144,7 +2144,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "measure_loc_hemodynamics",
         "Measure",
-        "LOC hemodynamics (PI / RI)",
+        "Flow, PI and RI at measurement planes",
         (
             ParamSpec("locs_csv", "LOCs CSV path", "str", ""),
             ParamSpec("subject", "Subject id (disk phases)", "str", ""),
@@ -2162,7 +2162,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "measure_mask_hemodynamics",
         "Measure",
-        "Mask hemodynamics (pseudo-LOC / voxel avg)",
+        "Flow and PI inside a vessel mask",
         (
             ParamSpec("ap_layer", "AP phase layer", "layer", ""),
             ParamSpec("rl_layer", "RL phase layer", "layer", ""),
@@ -2200,7 +2200,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "measure_morphometrics",
         "Measure",
-        "Morphometrics",
+        "Vessel morphometrics",
         (
             ParamSpec("output_dir", "Output directory", "str", ""),
             ParamSpec(
@@ -2294,7 +2294,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "suv_stats",
         "Measure",
-        "SUV statistics",
+        "SUV statistics per mask",
         (
             ParamSpec("reference_layer", "PET image layer (optional)", "layer", ""),
             ParamSpec("suv_kind", "SUV kind", "choice", "bw", choices=("bw", "lbm", "bsa", "ibw")),
@@ -2319,7 +2319,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "measure_generate_suv",
         "Measure",
-        "Generate SUV volume from PET",
+        "SUV volume from PET",
         (
             ParamSpec("suv_kind", "SUV kind", "choice", "bw", choices=("bw", "lbm", "bsa", "ibw")),
             ParamSpec("philips_factor", "Use Philips SUV factor tag", "bool", True),
@@ -2419,7 +2419,7 @@ _TOOLS: tuple[GuiToolSpec, ...] = (
     GuiToolSpec(
         "viz_brain_vascular_map",
         "Visualization",
-        "Brain regions ↔ vascular map",
+        "Brain regions and vascular territories",
         (),
         needs_3d=True,
         run_mode="notify",
@@ -2458,6 +2458,7 @@ _PIPELINE_GUI: tuple[GuiToolSpec, ...] = tuple(
         run_mode="pipeline",
         cli_command=p.cli_command,
         description=p.description,
+        requires_layer=False,
     )
     for p in PIPELINE_TOOLS
 )
@@ -3120,8 +3121,6 @@ SGE_BLOCKLIST: frozenset[str] = frozenset({
     "viz_flow_traces",
     "viz_pet_hotspots",
     "viz_vessel_hemo",
-    "viz_pitc",
-    "viz_pwv",
     "viz_tof_morphometrics",
     "seg_eicab",
     "seg_eicab_postprocess",
@@ -3148,9 +3147,6 @@ SGE_BLOCKLIST: frozenset[str] = frozenset({
 # The FreeSurfer topology tools run on this machine's FreeSurfer / FastSurfer (no cluster staging yet).
 SGE_BLOCKLIST = SGE_BLOCKLIST | _GATED_TOOL_IDS
 
-SGE_BLOCKLIST_PREFIXES: tuple[str, ...] = ("neurovasq_stage",)
-
-
 def is_sge_capable(tool_id: str | None) -> bool:
     """Return True when *tool_id* can run through :func:`run_gui_tool_headless`."""
     if not tool_id:
@@ -3168,8 +3164,6 @@ def is_sge_capable(tool_id: str | None) -> bool:
 
         return tool_by_id(tid) is not None and external_sge_capable(tid)
     if tid in SGE_BLOCKLIST:
-        return False
-    if any(tid.startswith(p) for p in SGE_BLOCKLIST_PREFIXES):
         return False
     spec = tool_by_id(tid)
     if spec is None:

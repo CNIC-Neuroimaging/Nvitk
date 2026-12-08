@@ -69,13 +69,6 @@ def _atlas_panel(viewer: Any) -> Any:
     return AtlasImporterPanel(viewer)
 
 
-def _dataset_setup_panel() -> Any:
-    """Configure / create / fill the dataset and test the XNAT scan mapping."""
-    from nvitk.gui.panels.dataset_setup import DatasetSetupPanel
-
-    return DatasetSetupPanel()
-
-
 def _flush_deferred_deletes() -> None:
     """Delete what closing the viewer scheduled for deletion, while Python is still running.
 
@@ -94,13 +87,6 @@ def _flush_deferred_deletes() -> None:
             app.processEvents()
     except Exception:  # noqa: BLE001 (exit tidy-up only)
         pass
-
-
-def _analysis_panel(viewer: Any, statmodels_panel: Any) -> Any:
-    """The Analysis module: tables (dataset, Results, files), plots, and the Statmodels launcher."""
-    from nvitk.gui.analysis.workbench import AnalysisWorkbench
-
-    return AnalysisWorkbench(viewer, statmodels_panel)
 
 
 def _record_panel(viewer: Any, app_state: dict[str, Any]) -> Any:
@@ -152,24 +138,6 @@ def _refresh_layer_list(widget: Any, viewer: Any, registry: dict[str, Any]) -> N
     widget.addItem("--- Meshes (registry) ---")
     for item in registry.get("meshes", []):
         widget.addItem(f"  {item.get('name', '?')}")
-
-
-def _top_aligned(widget: Any) -> Any:
-    """*widget* pinned to the top of a container that takes any spare height.
-
-    A magicgui form dropped straight into a resizable scroll area shares the
-    dock's extra height out between its rows, so three controls ended up spread
-    over the whole panel with large gaps between them.
-    """
-    from qtpy.QtWidgets import QVBoxLayout, QWidget
-
-    host = QWidget()
-    lay = QVBoxLayout(host)
-    lay.setContentsMargins(SPACE_TIGHT, SPACE, SPACE_TIGHT, SPACE)
-    lay.setSpacing(SPACE)
-    lay.addWidget(widget)
-    lay.addStretch(1)
-    return host
 
 
 def _move_tab_after(window: Any, anchor: Any, dock: Any) -> bool:
@@ -231,15 +199,7 @@ def run_app() -> None:
         apply_performance()
     except Exception:  # noqa: BLE001 (a preference must never block a launch)
         pass
-    # The dataset chosen last time with the dataset switch (Data / Analysis / Statmodels), before
-    # any panel opens one; $NVITK_DATASET_ROOT, when set, wins.
-    try:
-        from nvitk.gui.core.dataset_root import restore_last_root
-
-        restore_last_root()
-    except Exception:  # noqa: BLE001
-        pass
-    # Likewise the XNAT profile picked last time (Data ▸ XNAT); $NVITK_XNAT_CONFIG, when set, wins.
+    # The XNAT profile picked last time (Data ▸ XNAT); $NVITK_XNAT_CONFIG, when set, wins.
     try:
         from nvitk.gui.core.xnat_profile import restore_last_profile
 
@@ -265,6 +225,14 @@ def run_app() -> None:
         from nvitk.gui.core.log_panel import gui_log as _gui_log
 
         _gui_log(f"Central viewport unavailable, using the Napari canvas: {exc}", error=True)
+    try:
+        from nvitk.gui.viz.view_export import install_canvas_menu
+
+        install_canvas_menu(viewer)  # right click on the canvas: PNG / GIF export
+    except Exception as exc:  # noqa: BLE001
+        from nvitk.gui.core.log_panel import gui_log as _gui_log
+
+        _gui_log(f"Canvas export menu unavailable: {exc}", error=True)
     viewer.window.show()
     try:
         viewer.theme = theme_id
@@ -355,14 +323,6 @@ def run_app() -> None:
     except Exception as exc:
         qc_panel = QLabel(f"QC panel unavailable: {exc}")
         qc_panel.setWordWrap(True)
-
-    try:
-        from nvitk.gui.panels.statmodels import StatmodelsPanel
-
-        statmodels_panel = StatmodelsPanel()
-    except Exception as exc:
-        statmodels_panel = QLabel(f"Statmodels unavailable: {exc}")
-        statmodels_panel.setWordWrap(True)
 
     from nvitk.gui.tools.gpu_toggle import backend_label
     from nvitk.gui.core.log_panel import gui_log
@@ -675,9 +635,7 @@ def run_app() -> None:
         data_dock,
         labeling_dock,
         _panel_dock(qc_panel, "qc", "QC"),
-        _panel_dock(_dataset_setup_panel(), "dataset_config", "Dataset & XNAT setup"),
         _panel_dock(_atlas_panel(viewer), "atlases", "Atlases"),
-        _panel_dock(_analysis_panel(viewer, statmodels_panel), "statmodels", "Analysis"),
         _panel_dock(export_tab, "export", "Export"),
         _panel_dock(layers_tab, "display", "Display"),
         _panel_dock(_record_panel(viewer, app_state), "pipeline", "Record"),

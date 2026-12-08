@@ -273,25 +273,3 @@ def finalize_xnat_connection(
     return replace(config, user=user, password=pwd)
 
 
-def keyring_set_main() -> None:
-    """CLI: store XNAT password in the system keyring (``keyring`` package required)."""
-    import getpass
-
-    try:
-        import click
-    except ImportError as exc:
-        raise ImportError('Install click: pip install "click>=8"') from exc
-    try:
-        import keyring
-    except ImportError as exc:
-        raise ImportError("Install keyring: pip install keyring") from exc
-
-    @click.command("nvitk-xnat-keyring-set")
-    @click.option("--server", type=str, required=True, help="XNAT server URL (same as in config).")
-    def cli(server: str) -> None:
-        """Prompt for a password and store it in the system keyring under ``xnat:<server>``."""
-        pw = getpass.getpass("Password: ")
-        keyring.set_password(KEYRING_SERVICE, f"xnat:{server}", pw)
-        click.echo(f"Stored password for {KEYRING_SERVICE} / xnat:{server}")
-
-    cli()

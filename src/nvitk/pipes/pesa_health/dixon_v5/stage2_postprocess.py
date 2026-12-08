@@ -139,17 +139,6 @@ def _muscles_keep_biggest_cc_per_label(base_img: Image, out_labels: Image) -> Im
     return out_labels
 
 
-def _kidney_erode(kidney: Image, iterations: int = _KIDNEY_ERODE) -> Image:
-    """Erode the kidney mask by *iterations*, falling back to the original (unwarned-empty) mask if
-    erosion removes everything."""
-    binary = (kidney.data > 0).astype(np.uint8)
-    eroded = erode(kidney.with_data(binary), iterations=iterations)
-    if not bool(eroded.data.any()):
-        return kidney.with_data(np.zeros_like(kidney.data, dtype=np.uint8))
-    log.warning(f"Kidney not eroded, using original mask [Empty mask post-erode]")
-    return kidney
-
-
 def _kidney_remove_pelvis(kidney: Image, *, dilate_iters: int = 1) -> Image:
     """Remove estimated renal pelvis from a kidney mask.
 

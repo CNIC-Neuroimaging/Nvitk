@@ -1098,6 +1098,25 @@ class GLRenderer:
         c = (self.camera.proj(self.width / self.height) @ self.camera.view() @ p.T).T
         return c[:, :2] / c[:, 3:4]
 
+    def snapshot(self, width: int, height: int, samples: int = 8) -> np.ndarray:
+        """One frame at another size (a high-resolution still), same layers and camera; the
+        frame size of :meth:`render` is unchanged afterwards."""
+        key = (int(width), int(height), int(samples))
+        cache = self.__dict__.setdefault("_snap_fbos", {})
+        if key not in cache:
+            size = key[:2]
+            smp = min(key[2], self.ctx.max_samples)
+            cache[key] = (self.ctx.framebuffer(color_attachments=[self.ctx.renderbuffer(size, 4, samples=smp)],
+                                               depth_attachment=self.ctx.depth_renderbuffer(size, samples=smp)),
+                          self.ctx.framebuffer(color_attachments=[self.ctx.renderbuffer(size, 4)]))
+        saved = self.fbo, self.out, self.width, self.height
+        self.fbo, self.out = cache[key]
+        self.width, self.height = key[:2]
+        try:
+            return self.render()
+        finally:
+            self.fbo, self.out, self.width, self.height = saved
+
     def render(self) -> np.ndarray:
         cam = self.camera
         self._view = cam.view()

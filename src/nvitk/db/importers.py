@@ -6,7 +6,6 @@ Functions return DataFrames or call :class:`~nvitk.db.repo.DataRepo` writers; CL
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from dataclasses import dataclass

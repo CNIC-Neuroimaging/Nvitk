@@ -56,11 +56,6 @@ def presets_for_tool(tool_id: str) -> tuple[ToolPreset, ...]:
     return tuple(_PRESETS.get(tool_id, {}).values())
 
 
-def preset_choices_for_tool(tool_id: str) -> tuple[str, ...]:
-    """Display titles of *tool_id*'s presets, for populating a combo box."""
-    return tuple(p.title for p in presets_for_tool(tool_id))
-
-
 def preset_key_from_title(tool_id: str, title: str) -> str:
     """Resolve a preset's display *title* back to its key for *tool_id*; ``"custom"`` if unmatched."""
     for p in presets_for_tool(tool_id):

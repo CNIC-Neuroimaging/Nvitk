@@ -425,7 +425,6 @@ def fit_lme4(
         "formula": formula,
         "fixed_formula": fixed,
         "family": str(family or "gaussian"),
-        "reml": bool(reml),
         "grouping_factors": lme4_grouping_factors(formula),
         "n_rows_input": n_input,
         "n_rows": int(len(df)),

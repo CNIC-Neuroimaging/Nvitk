@@ -72,7 +72,7 @@ and pipeline export.
 :::{grid-item-card} {octicon}`graph` Stats GUI
 :link: stats-gui/index
 :link-type: doc
-`nvitk-statsmodels` — mixed models, MMRM, SEM, mediation analysis, and cohort-level
+`nvitk-statmodels` — dataset setup, mixed models, MMRM, SEM, mediation analysis, and cohort-level
 brain/vascular plotting.
 :::
 
@@ -93,7 +93,7 @@ SGE-cluster execution.
 - **A real GUI, not a demo** — the Napari workbench (`nvitk`) exposes nearly the entire
   tool catalog through a form-driven dock, with its own prioritized NIfTI/DICOM/TIFF/ND2
   reader plugin.
-- **A dedicated stats workbench** — `nvitk-statsmodels` runs standalone (no Napari/GPU
+- **A dedicated stats workbench** — `nvitk-statmodels` runs standalone (no Napari/GPU
   context needed) for mixed-effects models, MMRM, robust regression, SEM/network models,
   and cluster-bootstrap mediation analysis over cohort measurement tables.
 - **Cluster-aware pipelines** — PESA-Health and NeuroVasQ run identically `--submit local` or

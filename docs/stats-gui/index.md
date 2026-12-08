@@ -1,23 +1,26 @@
 # Stats GUI
 
-`nvitk-statsmodels` is a standalone statistical-modeling workbench — mixed models, MMRM,
+`nvitk-statmodels` (alias `nvitk-statsmodels`) is the data and analysis application: the
+**Dataset** part builds and edits the analysis dataset (subjects, imports, XNAT subjects from the
+imaging index, pipeline results, tables and plots), and the sessions are a statistical-modeling
+workbench — mixed models, MMRM,
 robust regression, SEM/network models, and mediation analysis over cohort measurement
 tables, with cortical and vascular cohort-level plotting. It opens its own `QApplication`
 **without** starting napari, deliberately, to avoid paying for the viewer/GPU-context/plugin
-scan cost when the work is pure modeling. The same window is also reachable from inside
-{doc}`the main GUI <../gui/index>`, via its "Statmodels" dock tab.
+scan cost when the work is pure modeling. The image GUI ({doc}`../gui/index`) keeps no dataset
+or analysis panels: everything about the dataset is here.
 
 The window is a tab bar over **sessions** — independent workbenches, each with its own
 dataframe and model — so a second hypothesis is a new tab rather than a reload that costs
 the first one. See [Sessions](#sessions).
 
 ```{code-block} bash
-nvitk-statsmodels --dataset /path/to/dataset --kind neurovasq
+nvitk-statmodels --dataset /path/to/dataset --kind neurovasq
 ```
 
 ## Command reference
 
-`nvitk-statsmodels` is an **argparse** CLI (unlike the rest of the toolkit, which is
+`nvitk-statmodels` is an **argparse** CLI (unlike the rest of the toolkit, which is
 click-based), so its options are listed here directly rather than auto-rendered:
 
 | Option | Purpose |

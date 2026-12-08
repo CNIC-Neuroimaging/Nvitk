@@ -1,4 +1,9 @@
-"""Pipeline filesystem presets for the Napari data browser (local mode)."""
+"""Local image folder layouts the Data tab walks: the pipelines' own, plus the imaging index's.
+
+The extra layouts (``local_presets``) and the rules telling batch folders apart
+(``cohort_dir_rules``) come from the imaging index (:func:`nvitk.db.imaging_index.local_folders`),
+not from an analysis dataset.
+"""
 
 from __future__ import annotations
 
@@ -10,11 +15,11 @@ from typing import Any
 NIFTI_SUFFIXES = (".nii.gz", ".nii")
 NEUROVASQ_PIPELINE_BUNDLE_DIRS: tuple[str, ...] = ("eicab", "neurovasq")
 
-def _dataset_config() -> Any:
-    """The dataset config in force (its ``local_presets`` and ``cohort_dir_rules``)."""
-    from nvitk.db.config.dataset_config import load_dataset_config
+def _folder_config() -> dict[str, Any]:
+    """``local_presets`` and ``cohort_dir_rules`` of the imaging index."""
+    from nvitk.db.imaging_index import local_folders
 
-    return load_dataset_config()
+    return local_folders()
 
 
 @dataclass(frozen=True)
@@ -102,14 +107,14 @@ BUILTIN_PRESETS: tuple[dict[str, Any], ...] = (
 
 
 def preset_registry() -> tuple[PipelinePresetSpec, ...]:
-    """The built-in presets, then the current dataset's ``local_presets`` (same id: the dataset's wins)."""
+    """The built-in presets, then the imaging index's ``local_presets`` (same id: the index's wins)."""
     entries: dict[str, dict[str, Any]] = {str(e["preset_id"]): dict(e) for e in BUILTIN_PRESETS}
     try:
-        for entry in _dataset_config().local_presets:
+        for entry in _folder_config()["local_presets"]:
             pid = str(entry.get("preset_id") or "")
             if pid:
                 entries[pid] = {**entries.get(pid, {}), **dict(entry)}
-    except Exception:  # noqa: BLE001 (an unreadable dataset config keeps the built-ins)
+    except Exception:  # noqa: BLE001 (an unreadable index keeps the built-ins)
         pass
     return tuple(_preset_from_config(e) for e in entries.values())
 
@@ -119,7 +124,7 @@ def _pesa_health_subject_globs() -> tuple[str, ...]:
 
 
 def __getattr__(name: str) -> Any:
-    """``PRESET_REGISTRY`` / ``PESA_HEALTH_SUBJECT_GLOBS``, read from the current dataset on access."""
+    """``PRESET_REGISTRY`` / ``PESA_HEALTH_SUBJECT_GLOBS``, read from the imaging index on access."""
     if name == "PRESET_REGISTRY":
         return preset_registry()
     if name == "PESA_HEALTH_SUBJECT_GLOBS":
@@ -152,13 +157,16 @@ def _path_from_config(mod: Any, name: str) -> Path | None:
 
 
 def _is_cohort_dir_name(name: str) -> bool:
-    """Cohort (batch) folder under the NIFTI/DICOM/RESULTS roots of a batch layout: by the dataset
-    config's ``cohort_dir_rules`` when it has any, else every visible folder that is not a results
+    """Cohort (batch) folder under the NIFTI/DICOM/RESULTS roots of a batch layout: by the imaging
+    index's ``cohort_dir_rules`` when it has any, else every visible folder that is not a results
     stage (``res_*``): a batch layout is ``<root>/<batch>/<subject>`` by definition."""
-    cfg = _dataset_config()
-    rules = cfg.cohort_dir_rules or {}
+    rules = _folder_config()["cohort_dir_rules"]
     if any(rules.get(k) for k in ("accept_regex", "accept_upper_prefixes", "accept_prefixes")):
-        return cfg.is_cohort_dir_name(name)
+        from types import SimpleNamespace
+
+        from nvitk.db.config.dataset_config import DatasetConfig
+
+        return DatasetConfig.is_cohort_dir_name(SimpleNamespace(cohort_dir_rules=rules), name)
     return bool(name) and not name.startswith(".") and not name.startswith("res_")
 
 

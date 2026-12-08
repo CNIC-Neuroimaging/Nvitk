@@ -85,7 +85,7 @@ def _verify_ssh(host: str, user: str, password: str) -> None:
     from nvitk.cluster.remote_transfer import cluster_session
 
     try:
-        with cluster_session(host=host, user=user, password=password) as session:
+        with cluster_session(host=host, user=user, password=password):
             pass
     except Exception as exc:  # noqa: BLE001
         raise click.ClickException(f"Cannot reach {user}@{host}: {exc}") from None

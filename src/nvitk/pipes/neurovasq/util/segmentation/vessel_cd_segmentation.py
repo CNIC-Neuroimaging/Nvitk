@@ -914,8 +914,8 @@ def flood_expand_vessels(
        A2 / M2 / P2 (:func:`_split_distal`).
     6. Each flooded label's pieces under *min_island_mm3* are dropped (its largest always stays).
     """
-    from nvitk.pipes.neurovasq.util.segmentation.distal_vessel_tree import (
-        _DISTAL_FRANGI_SIGMAS_DEFAULT,
+    from nvitk.segmentation.blood_flood import (
+        FRANGI_SIGMAS_DEFAULT,
         cd_vesselness,
         hysteresis_vessel_tree,
         keep_tree_components_touching_markers,
@@ -927,7 +927,7 @@ def flood_expand_vessels(
     eicab_np = None if eicab_neurovasq is None else as_backend_array(eicab_neurovasq).astype(np.int32, copy=False)
     target_ids = sorted(int(x) for x in _DISTAL_TARGET_IDS)
     present = [lid for lid in target_ids if np.any(seg_np == lid)]
-    sigmas = tuple(frangi_sigmas) if frangi_sigmas is not None else _DISTAL_FRANGI_SIGMAS_DEFAULT
+    sigmas = tuple(frangi_sigmas) if frangi_sigmas is not None else FRANGI_SIGMAS_DEFAULT
     thick_n = max(0, int(thicken_iter))
     lr_slack = max(0, int(lr_halfspace_slack))
     log.step(

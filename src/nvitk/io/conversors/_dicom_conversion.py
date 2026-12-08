@@ -42,7 +42,7 @@ from ._dicom_philips import (
 from ._dicom_spectral import annotate_spectral
 from ._dicom_rtstructs import integrate_rtstruct_processing
 from ._dicom_waveform import export_waveforms, is_waveform
-from ._dicom_tissue import extract_tissue_segmentation_data, is_tissue_segmentation
+from ._dicom_tissue import is_tissue_segmentation
 from ._dicom_zeiss import (
     ZeissOctAligner,
     derived_analysis_affine,
@@ -677,15 +677,6 @@ def _fix_orientation_inconsistencies(ds_list: list[Any]) -> tuple[list[Any], int
         return ds_list, 0
 
 
-def _is_dicom_file(path: str) -> bool:
-    """True when *path* can be read as a DICOM file by pydicom."""
-    try:
-        pydicom.dcmread(path, stop_before_pixels=False)
-        return True
-    except Exception:
-        return False
-
-
 def _collect_tags_from_nested(obj: Any, tags_to_save: set[str], collected: dict[str, Any], _seen=None) -> None:
     """Recursively walk a metadata dict/dataset tree, collecting values for keys in *tags_to_save* into *collected*.
 
@@ -1112,52 +1103,6 @@ def _pixel_arrays_to_basic_volume(pixel_arrays: list[np.ndarray]) -> np.ndarray:
     if arr0.ndim == 3:
         return arr0.transpose(2, 1, 0)
     return arr0
-
-
-def _save_basic_fallback(
-    ds_list: list[Any],
-    final_output_path: str,
-    *,
-    message: str,
-    md: dict[str, Any] | None,
-    save_metadata: bool,
-) -> str | None:
-    """Fallback conversion when full geometry-aware conversion fails: save raw pixel arrays as a basic NIfTI.
-
-    Prefers a RAS-oriented reconstruction (:func:`_create_ras_oriented_nifti`);
-    falls back further to an identity-affine volume if that also fails.
-    """
-    pixel_arrays = []
-    for ds in ds_list:
-        try:
-            if hasattr(ds, "pixel_array"):
-                pixel_arrays.append(ds.pixel_array)
-        except Exception:
-            continue
-    if not pixel_arrays:
-        return None
-    if _create_ras_oriented_nifti(pixel_arrays, final_output_path):
-        _info(f"{message} (RAS-oriented) to {final_output_path}")
-    else:
-        volume = _pixel_arrays_to_basic_volume(pixel_arrays)
-        image = nib.Nifti1Image(volume, np.eye(4))
-        if md:
-            _ensure_output_metadata_fields(md, rescale_type="DV")
-            md_clean = {
-                k: v
-                for k, v in md.items()
-                if not (pydicom is not None and isinstance(v, pydicom.dataset.Dataset))
-            }
-            try:
-                json_str = json.dumps(md_clean, indent=2)
-                image.header.extensions.append(nib.nifti1.Nifti1Extension(16, json_str.encode("utf-8")))
-            except Exception:
-                pass
-        nib.save(image, final_output_path)
-        _info(f"{message} (basic) to {final_output_path}")
-    if save_metadata and md:
-        _save_metadata_json(final_output_path, md)
-    return final_output_path
 
 
 def _collapse_4d_metadata_to_slices(metadata_list: list[Any], ds_list: list[Any] | None = None) -> list[Any]:
@@ -2467,85 +2412,6 @@ def _process_op_series(
         return None
 
 
-def _process_tissue_series(
-    ds_list: list[Any],
-    output_folder: str,
-    md: dict[str, Any],
-    mod: str,
-    *,
-    force_ras: bool,
-    save_metadata: bool = False,
-    additional_tags: list[str] | None = None,
-    compress: bool = False,
-    skip_existing: bool = False,
-    explicit_output_path: str | None = None,
-) -> list[str] | None:
-    """Save a tissue-segmentation series (RTStruct-derived masks) as one label NIfTI per segmentation instance."""
-    try:
-        if explicit_output_path and len(ds_list) != 1:
-            raise ValidationError("Explicit output file path cannot be used for multi-image TISSUE exports.")
-        outputs = []
-        ext = _get_nifti_extension(compress)
-        for idx, ds in enumerate(ds_list):
-            segmentation_array, affine_matrix, shape_info = extract_tissue_segmentation_data(ds)
-            if segmentation_array is None or affine_matrix is None:
-                _warn(f"Failed to extract segmentation data from TISSUE DICOM {idx}")
-                continue
-            if explicit_output_path:
-                final_output_path = explicit_output_path
-                if skip_existing and os.path.exists(final_output_path):
-                    outputs.append(final_output_path)
-                    continue
-            else:
-                desc = _sanitize_filename(ds.get("SeriesDescription", "UnknownDesc"))
-                sn = _sanitize_filename(ds.get("SeriesNumber", "UnknownSN"))
-                inst_num = _sanitize_filename(str(ds.get("InstanceNumber", idx)))
-                tissue_comment = _sanitize_filename(ds.get("ImageComments", "Tissue"))
-                fname = f"{tissue_comment}_{desc}_{mod}_{sn}_{inst_num}{ext}"
-                final_output_path = os.path.join(output_folder, fname)
-                if skip_existing and os.path.exists(final_output_path):
-                    outputs.append(final_output_path)
-                    continue
-                cnt = 1
-                while os.path.exists(final_output_path):
-                    base = fname.replace(".nii.gz", "").replace(".nii", "")
-                    final_output_path = os.path.join(output_folder, f"{base}_{cnt}{ext}")
-                    cnt += 1
-            image = nib.Nifti1Image(segmentation_array, affine_matrix)
-            if force_ras:
-                ornt_from = nib.orientations.io_orientation(image.affine)
-                ornt_to = nib.orientations.axcodes2ornt(("R", "A", "S"))
-                xfm = nib.orientations.ornt_transform(ornt_from, ornt_to)
-                _info(f"Forcing RAS reorientation with transform:\n {xfm}")
-                if xfm.size:
-                    data_ras = nib.orientations.apply_orientation(image.get_fdata(), xfm)
-                    aff_ras = image.affine @ nib.orientations.inv_ornt_aff(xfm, image.shape)
-                    image = nib.Nifti1Image(data_ras, aff_ras, header=image.header.copy())
-                    image.set_sform(aff_ras, code=1)
-                    image.set_qform(aff_ras, code=1)
-            md_full = {
-                k: v
-                for k, v in md.items()
-                if not (pydicom is not None and isinstance(v, (np.ndarray, pydicom.dataset.Dataset)))
-            }
-            md_full["segmentation_type"] = "TISSUE"
-            md_full["extracted_shape"] = shape_info
-            md_header = md.copy()
-            md_header["segmentation_type"] = "TISSUE"
-            md_header["extracted_shape"] = shape_info
-            _ensure_output_metadata_fields(md_full, rescale_type="DV")
-            _ensure_output_metadata_fields(md_header, rescale_type="DV")
-            _save_image_with_metadata(image, final_output_path, md_header, additional_tags)
-            if save_metadata:
-                _save_metadata_json(final_output_path, md_full)
-            _info(f"Saved TISSUE segmentation to {final_output_path}")
-            outputs.append(final_output_path)
-        return outputs
-    except Exception as exc:
-        _debug(f"Error handling TISSUE segmentation series: {exc}")
-        return None
-
-
 #: Ophthalmic laterality labels used when ``map_zeiss_laterality`` is requested.
 _ZEISS_LATERALITY_LABELS = {"R": "OD", "L": "OS"}
 
@@ -2839,11 +2705,6 @@ def _process_one_series(
         )
         if out is not None:
             return out
-
-    if is_tissue_segmentation(first_ds):
-        # Tissue-segmentation export (_process_tissue_series) is switched off for now; such
-        # series continue down the generic paths below.
-        pass
 
     if is_zeiss_raw_storage(ds_list[0]):
         laterality = _laterality_label(md.get("Laterality"), map_zeiss=map_zeiss_laterality)

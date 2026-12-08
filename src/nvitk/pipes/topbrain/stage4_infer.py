@@ -576,6 +576,10 @@ def run_infer(
     num_processes: int = 3,
     workers: int = 1,
     skip_prediction: bool = False,
+    flood_hyst_low_factor: float = 3.0,
+    flood_hyst_high_factor: float = 0.5,
+    flood_thin_percentile: float | None = 55.0,
+    flood_thicken_iter: int = 0,
 ) -> Path:
     """Predict and post-process; returns the post-processed output directory.
 

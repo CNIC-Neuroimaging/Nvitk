@@ -175,7 +175,6 @@ def install_expand_button(dock: Any, title: str, *, extras: list[Any] | None = N
     float and fill the screen, click again to put it back where it was.
     """
     try:
-        from qtpy.QtCore import Qt
         from qtpy.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
         from nvitk.gui.core.design import (

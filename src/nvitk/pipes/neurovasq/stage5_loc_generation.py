@@ -15,13 +15,13 @@ import csv
 import json
 import shlex
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 import click
 import pandas as pd
 
 import nvitk
-from nvitk.core.array import as_backend_array, to_numpy
+from nvitk.core.array import as_backend_array
 from nvitk.core.backend import setup
 from nvitk.cluster.sge import (
     ClusterPaths,

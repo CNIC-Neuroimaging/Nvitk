@@ -1,24 +1,30 @@
 """Precompute the 4D-flow hemodynamics (neurovasq stage 6) of the example subject for ``hemo_manim.py``.
 
-- The velocity field: the AP / RL / FH phase volumes through
-  :func:`nvitk.measure.hemodynamics.velocity_mm_s_from_phases` (stage 6's own conversion), at
-  every voxel of the stage-4 segmentation and every cardiac frame.
+- The velocity field, as stage 6 builds it: the AP / RL / FH phase volumes through
+  :func:`nvitk.measure.hemodynamics.velocity_mm_s_from_phases`, minus the static-tissue
+  polynomial background (``velocity_background_3vector``, when the run's ``measure_meta.json``
+  says it was applied), at every voxel of the stage-4 segmentation and every cardiac frame.
 - Particle pathlines: particles advected through that time-resolved field (trilinear in space,
   linear and periodic in time, RK2), born at the arterial inlets and throughout the vessels. A
   visualisation aid, not a measurement (stage 6 traces no particles): near the wall a gentle pull
   towards the lumen's centre (at most ~10 % of a typical arterial speed) keeps them inside the
   2-voxel-dilated segmentation through the bends that 4D flow's 0.8 mm voxels resolve coarsely.
-- LOC measurements: :func:`nvitk.pipes.neurovasq.util.loc.loc_measure.measure_loc_row` on every
-  stage-5 LOC with the example run's settings (``measure_meta.json``), checked against the shipped
+- LOC measurements: :func:`nvitk.pipes.neurovasq.util.loc.loc_measure.run_loc_measurements` on
+  every stage-5 LOC with the run's settings (``measure_meta.json``) and stage 6's flow-direction
+  convention (signed flow, positive = antegrade), checked against the run's
   ``loc_measurements.csv``; and, per LOC, the through-plane velocity sampled on the measuring
   plane at each frame (the picture of what is integrated).
 - The dense profile: :func:`nvitk.pipes.neurovasq.util.hemodynamics.vessel_hemodynamics.compute_vessel_hemodynamics`
-  with ``collect_plot_data``: every station's position, distance from the root, PI, quality,
+  with stage 6's arguments (stage-3 arterial polylines preferred) and ``collect_plot_data``: every
+  station's position, distance from the root, PI, quality,
   PWV delay, and each root's PITC fit, PWV and the branches' damping index.
 
 Run (nvitk environment)::
 
-    python scripts/anim/hemo_precompute.py -o scripts/anim/hemo_stages.npz
+    python scripts/anim/hemo_precompute.py -o scripts/anim/hemo_stages.npz --root <subject folder>
+
+*root* is one subject's folder holding ``4DFlow/`` (phases + stage-0 derivatives) and
+``neurovasq/stage2-6``; it is read through stage 6's own helpers as ``<parent>/<subject>``.
 """
 
 from __future__ import annotations
@@ -140,31 +146,45 @@ def compute(root: Path) -> tuple[dict, dict]:
     from nvitk.core.backend import set_global_backend
 
     set_global_backend("numpy")
+    from nvitk.io.conversors._phase2volume_bg import velocity_background_3vector
+    from nvitk.io.conversors.phase2volume import discover_phase_inputs
+    from nvitk.io.imageio import imread
     from nvitk.measure.cross_section import plane_basis_from_tangent
     from nvitk.measure.hemodynamics import _mad_outlier_mask, velocity_mm_s_from_phases, weighted_linear_fit
+    from nvitk.pipes.neurovasq import stage6_measure as s6
     from nvitk.pipes.neurovasq.labels import NEUROVASQ_ARTERIAL_ID_TO_NAME
+    from nvitk.pipes.neurovasq.util.centerline.centerline_io import load_centerlines
+    from nvitk.pipes.neurovasq.util.centerline.venous_heuristics import venous_name_to_label_id
+    from nvitk.pipes.neurovasq.util.hemodynamics.flow_direction import FlowDirection
     from nvitk.pipes.neurovasq.util.hemodynamics.vessel_hemodynamics import compute_vessel_hemodynamics
-    from nvitk.pipes.neurovasq.util.loc.loc_measure import measure_loc_row
+    from nvitk.pipes.neurovasq.util.loc.loc_measure import run_loc_measurements
 
+    root = root.resolve()
+    base, subject = root.parent, root.name  # stage 6's <root>/<subject> layout
     q = root / "neurovasq"
-    flow = root / "4DFlow"
     mm = json.loads((q / "stage6_measure" / "measure_meta.json").read_text())
     tr = float(mm["temporal_resolution_s"])
 
-    def ph(axis: str) -> np.ndarray:
-        f = next((flow / axis).glob("*_ph.nii.gz"))
-        return np.asanyarray(nib.load(f).dataobj).astype(np.float64)
-
-    vx, vy, vz = velocity_mm_s_from_phases(ph("AP"), ph("RL"), ph("FH"))
+    # ---- the velocity field, as stage 6: phases -> mm/s, static-tissue background off
+    inputs = discover_phase_inputs(root)
+    ph_img = imread(inputs.ap_phase_path)
+    vx, vy, vz = velocity_mm_s_from_phases(*(np.asarray(imread(p).data, np.float64) for p in
+                                             (inputs.ap_phase_path, inputs.rl_phase_path, inputs.fh_phase_path)))
     vx, vy, vz = (np.asarray(a) for a in (vx, vy, vz))
     nt = vx.shape[3]
+    mag, cd, vel_mag = (np.asarray(a) for a in s6._load_contrast(base, subject))
+    angio = mag
     seg_img = nib.load(q / "stage4_4dflow_segmentation" / "seg_4dflow.nii.gz")
     seg = np.asanyarray(seg_img.dataobj).astype(np.int32)
     aff = seg_img.affine
-    spacing = tuple(float(z) for z in seg_img.header.get_zooms()[:3])
-    cd = np.asanyarray(nib.load(flow / "ComplexDifference_3D.nii.gz").dataobj).astype(np.float64)
-    angio = np.asanyarray(nib.load(flow / "Angiography_3D.nii.gz").dataobj).astype(np.float64)
-    vel_mag = np.abs(cd)  # stage 6's fallback without VelocityMagnitude_3D
+    spacing = s6._voxel_spacing(inputs.ap_phase_path)
+    bg = mm.get("velocity_background_correction")
+    if bg:
+        (bx, by, bz), _ = velocity_background_3vector(vx, vy, vz, mag, exclude=seg)
+        vx -= np.asarray(bx)[..., None]
+        vy -= np.asarray(by)[..., None]
+        vz -= np.asarray(bz)[..., None]
+    direction = FlowDirection(seg, spacing, ph_img.affine)
 
     # ---- the field at the segmentation's voxels
     sidx = np.argwhere(seg > 0)
@@ -175,15 +195,18 @@ def compute(root: Path) -> tuple[dict, dict]:
     # ---- LOC measurements, as stage 6
     locs = pd.read_csv(q / "stage5_loc_generation" / "locs.csv")
     shipped = pd.read_csv(q / "stage6_measure" / "loc_measurements.csv")
-    rows, planes, pmasks = [], [], []
+    with (q / "stage5_loc_generation" / "locs.csv").open(newline="", encoding="utf-8") as fh:
+        import csv
+
+        loc_dicts = list(csv.DictReader(fh))
+    rows = run_loc_measurements(
+        loc_dicts, mag=mag, cd=cd, vel_mag=vel_mag, vx=vx, vy=vy, vz=vz, voxel_spacing=spacing,
+        cross_section_radius_vox=float(mm["cross_section_radius_vox"]),
+        measure_resegment=bool(mm["measure_resegment"]), thr_algorithm=mm["measure_thr_algorithm"],
+        cross_section_plane_interp=int(mm["cross_section_plane_interp"]), cs_supersampling=bool(mm["cs_supersampling"]),
+        volume_seg=None if bool(mm["measure_resegment"]) else seg, direction=direction)
+    planes, pmasks = [], []
     for _, r in locs.iterrows():
-        rec = measure_loc_row(r.to_dict(), mag=angio, cd=cd, vel_mag=vel_mag, vx=vx, vy=vy, vz=vz,
-                              voxel_spacing=spacing, cross_section_radius_vox=float(mm["cross_section_radius_vox"]),
-                              measure_resegment=bool(mm["measure_resegment"]),
-                              thr_algorithm=mm["measure_thr_algorithm"],
-                              cross_section_plane_interp=int(mm["cross_section_plane_interp"]),
-                              cs_supersampling=bool(mm["cs_supersampling"]), volume_seg=seg)
-        rows.append(rec)
         # the through-plane velocity on the measuring plane, per frame (display)
         c = r[["centerline_x", "centerline_y", "centerline_z"]].to_numpy(float)
         t = r[["tangent_x", "tangent_y", "tangent_z"]].to_numpy(float)
@@ -207,16 +230,33 @@ def compute(root: Path) -> tuple[dict, dict]:
         planes.append(series)
         pmasks.append(m)
     meas = pd.DataFrame(rows)
-    agree = float(np.nanmax(np.abs(meas["loc_mean_flow_ml_s"].to_numpy() - shipped["loc_mean_flow_ml_s"].to_numpy())))
+    for col in meas.columns:
+        if col.startswith(("loc_mean", "loc_cross", "loc_pi", "loc_ri", "loc_flow_ml", "loc_velocity_mm")):
+            meas[col] = pd.to_numeric(meas[col], errors="coerce")
+    agree = float(np.nanmax(np.abs(meas["loc_mean_flow_ml_s"].to_numpy(float)
+                                   - shipped["loc_mean_flow_ml_s"].to_numpy(float))))
 
-    # ---- dense profile (PITC / PWV / damping)
+    # ---- dense profile (PITC / PWV / damping), with stage 6's arguments
+    waveform, prefer = {}, {}
+    try:
+        arterial, venous_cl, cl_meta = load_centerlines(q / "stage3_centerline", min_points=3,
+                                                        stage4_dir=q / "stage4_4dflow_segmentation")
+        prefer = {int(k): np.asarray(v) for k, v in arterial.items()}
+        vids = {k: int(v) for k, v in (cl_meta.get("venous_label_by_name") or {}).items()}
+        for name, poly in venous_cl.items():
+            lid = venous_name_to_label_id(str(name), vids)
+            if lid is not None:
+                waveform[int(lid)] = np.asarray(poly)
+    except Exception as exc:  # noqa: BLE001 - as stage 6: without them it samples the segmentation
+        print(f"stage-3/4 centerlines unavailable ({exc})")
     hemo = compute_vessel_hemodynamics(
-        None, volume_seg=seg, cd=cd, mag=angio, vel_mag=vel_mag, vx=vx, vy=vy, vz=vz, voxel_spacing=spacing,
-        temporal_resolution_s=tr, stride=int(mm["pitc_stride"]), radius_vox=float(mm["cross_section_radius_vox"]),
-        quality_thresh=float(mm["pitc_quality_thresh"]), quality_metric=str(mm["pitc_quality_metric"]),
-        measure_resegment=bool(mm["pitc_measure_resegment"]), label_constrain=bool(mm["pitc_label_constrain"]),
-        thr_algorithm=mm["measure_thr_algorithm"], plane_interp_order=int(mm["cross_section_plane_interp"]),
-        cs_supersampling=bool(mm["cs_supersampling"]), collect_plot_data=True)
+        waveform or None, volume_seg=seg, prefer_polylines=prefer or None, cd=cd, mag=angio, vel_mag=vel_mag,
+        vx=vx, vy=vy, vz=vz, voxel_spacing=spacing, temporal_resolution_s=tr, stride=int(mm["pitc_stride"]),
+        radius_vox=float(mm["cross_section_radius_vox"]), quality_thresh=float(mm["pitc_quality_thresh"]),
+        quality_metric=str(mm["pitc_quality_metric"]), measure_resegment=bool(mm["pitc_measure_resegment"]),
+        label_constrain=bool(mm["pitc_label_constrain"]), thr_algorithm=mm["measure_thr_algorithm"],
+        plane_interp_order=int(mm["cross_section_plane_interp"]), cs_supersampling=bool(mm["cs_supersampling"]),
+        collect_plot_data=True, affine=ph_img.affine)
     st_rows, regions = [], {}
     for rid, g in hemo.geometry_by_region.items():
         ri = len(regions)

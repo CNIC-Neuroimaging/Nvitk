@@ -15,7 +15,7 @@ toggles between them without knowing which is which.
 from __future__ import annotations
 
 # Dependencies
-from typing import Any, Mapping, Sequence
+from typing import Any, Sequence
 
 import numpy as np
 import pandas as pd

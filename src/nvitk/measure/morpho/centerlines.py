@@ -253,7 +253,6 @@ def refresh_centerline_result_metrics(res: dict) -> None:
     s = cumulative_s(pts)
     radius = np.asarray(res.get("stenosis_detection_radius_mm", res["radius_mm"]), dtype=float)
     curvature = np.asarray(res["curvature_1_per_mm"], dtype=float)
-    torsion = np.asarray(res["torsion_1_per_mm"], dtype=float)
     res["s_mm"] = s
     res["diameter_mm"] = 2.0 * radius
     res["length_mm"] = float(arc_length(pts))

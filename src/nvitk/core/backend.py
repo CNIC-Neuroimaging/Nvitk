@@ -276,11 +276,6 @@ class using:
         return f"using('{self.backend_name}')"
 
 
-def get_cupy_module() -> Any | None:
-    """Return the ``cupy`` module or None if not installed."""
-    return _cp
-
-
 def get_array_module(array: Any) -> Any:
     """Return ``cupy`` or ``numpy`` depending on *array*'s type."""
     if _cp is not None and isinstance(array, _cp.ndarray):

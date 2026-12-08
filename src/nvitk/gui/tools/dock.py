@@ -33,7 +33,7 @@ from nvitk.gui.labels.visibility import (
     is_label_like_layer,
     stored_visible_ids,
 )
-from nvitk.gui.pipeline.form import PipelineCliForm
+from nvitk.gui.pipeline.form import PipelineForm
 from nvitk.gui.tools.presets import cursor_voxel_indices
 from nvitk.gui.tools.panel import build_tool_panel
 from nvitk.gui.tools.registry import (
@@ -212,7 +212,7 @@ def build_tools_dock(
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(SPACE)
 
-    pipeline_form = PipelineCliForm()
+    pipeline_form = PipelineForm()
     pipeline_form.set_viewer(viewer)
     totalseg_roi = TotalSegRoiWidget()
     pipeline_form.setVisible(False)
@@ -589,7 +589,7 @@ def build_tools_dock(
         install_command_palette,
     )
 
-    open_palette = install_command_palette(viewer, _select_tool)
+    install_command_palette(viewer, _select_tool)
 
     # The tab gets a real search field; the shortcut still opens the popup, which
     # is what reaches the palette on a desktop whose window manager claims the key.

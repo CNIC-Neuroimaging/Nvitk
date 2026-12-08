@@ -96,13 +96,6 @@ def collapse_junction_clusters(
     return [max(c, key=lambda n: (deg[n], n)) for c in clusters]
 
 
-def _rebuild_deg(
-    node_set: set[tuple[int, int, int]],
-) -> dict[tuple[int, int, int], int]:
-    """Recompute each node's 26-connected degree within *node_set* (after edits)."""
-    return {n: sum(1 for m in _neighbors26(n) if m in node_set) for n in node_set}
-
-
 def _arm_length_from_junction(
     junction: tuple[int, int, int],
     first: tuple[int, int, int],

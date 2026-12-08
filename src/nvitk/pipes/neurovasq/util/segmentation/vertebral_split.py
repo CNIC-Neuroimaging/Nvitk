@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from nvitk.core.array import as_backend_array
-from nvitk.core.backend import setup, using
+from nvitk.core.backend import setup
 from nvitk.core.logger import Logger
 from nvitk.morphology.centerline import (
     compute_centerline_branches,

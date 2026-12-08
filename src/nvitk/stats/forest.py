@@ -191,7 +191,6 @@ def forest_figure(
     interval_label: str = "95% CI",
 ) -> Any:
     """The forest figure of *kind* (:data:`FOREST_KINDS`) for a coefficient *table*."""
-    import matplotlib.pyplot as plt
 
     if kind == "forest_contrib":
         return _contribution_figure(table, result=result, include_intercept=include_intercept, alpha=alpha,
@@ -281,7 +280,6 @@ def _forest_axes(n: int, show_values: bool) -> tuple[Any, Any, Any]:
 
 def _contribution_figure(table: pd.DataFrame, *, result: Any = None, include_intercept: bool = False,
                          alpha: float = 0.05, sort: str = "model", title: str | None = None) -> Any:
-    import matplotlib.pyplot as plt
 
     contrib = contribution_table(table, result=result, include_intercept=include_intercept)
     if contrib.empty:

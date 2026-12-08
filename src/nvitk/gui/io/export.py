@@ -91,32 +91,6 @@ def layer_to_mesh(layer: Any) -> Mesh:
     )
 
 
-def write_mesh_stl(path: str | Path, mesh: Mesh) -> None:
-    """Write a mesh to ASCII STL (no extra dependencies)."""
-    out = Path(path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    verts = np.asarray(mesh.vertices, dtype=np.float64)
-    faces = np.asarray(mesh.faces, dtype=np.int32)
-    name = mesh.name.replace(" ", "_")[:80] or "mesh"
-    lines = [f"solid {name}"]
-    for tri in faces:
-        p0, p1, p2 = verts[int(tri[0])], verts[int(tri[1])], verts[int(tri[2])]
-        normal = np.cross(p1 - p0, p2 - p0)
-        norm = float(np.linalg.norm(normal))
-        if norm > 0:
-            normal = normal / norm
-        else:
-            normal = np.array([0.0, 0.0, 0.0])
-        lines.append(f"  facet normal {normal[0]} {normal[1]} {normal[2]}")
-        lines.append("    outer loop")
-        for p in (p0, p1, p2):
-            lines.append(f"      vertex {p[0]} {p[1]} {p[2]}")
-        lines.append("    endloop")
-        lines.append("  endfacet")
-    lines.append(f"endsolid {name}")
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
 def export_layer(
     layer: Any,
     path: str | Path,

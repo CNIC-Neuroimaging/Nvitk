@@ -48,7 +48,7 @@ from __future__ import annotations
 
 # Dependencies
 from functools import lru_cache
-from typing import Any, Hashable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 import pandas as pd

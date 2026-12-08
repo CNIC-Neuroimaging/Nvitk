@@ -535,7 +535,6 @@ def _fit_semopy(frame: pd.DataFrame, spec: SemSpec) -> Any:
 def _fit_lavaan(frame: pd.DataFrame, spec: SemSpec) -> Any:
     """Fit through R's ``lavaan``."""
     from rpy2.robjects import conversion, default_converter, globalenv, pandas2ri
-    from rpy2.robjects import r as R_
     from rpy2.robjects.conversion import localconverter
 
     _ensure_lavaan_helpers()

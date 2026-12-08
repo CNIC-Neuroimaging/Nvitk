@@ -13,11 +13,9 @@ _src_dir = _project_root / "src"
 if str(_src_dir) not in sys.path:
     sys.path.insert(0, str(_src_dir))
 
-from nvitk.core.click_backend import backend_click_option  # noqa: E402
 from nvitk.cli.catalog import (  # noqa: E402
     build_catalog_tree,
     discover_scripts,
-    total_tool_count,
 )
 from nvitk.util.colors import bcolors as Colors  # noqa: E402
 from nvitk.util.pyhelp_tree import (  # noqa: E402

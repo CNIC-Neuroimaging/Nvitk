@@ -75,7 +75,6 @@ from nvitk.pipes.topbrain.util import folds as fold_util
 from nvitk.pipes.topbrain.util import sampling
 from nvitk.pipes.topbrain.util.nnssl_env import apply_nnssl_env
 from nvitk.pipes.topbrain.util.paths import (
-    CORPUS_DATASET_ID,
     corpus_dataset_id,
     corpus_dataset_name_for,
     DATASET_IDS,

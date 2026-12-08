@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Sequence
+from typing import Any, Callable
 
 import numpy as np
 
 from nvitk.core.array import as_backend_array, to_numpy
-from nvitk.gui.core.spatial import layer_affine, layer_spacing
+from nvitk.gui.core.spatial import layer_affine
 from nvitk.measure.hemodynamics import velocity_mm_s_from_phases
-from nvitk.viz.pet_hotspots import HotspotMode, _roi_mask, _select_hotspots
+from nvitk.viz.pet_hotspots import _roi_mask, _select_hotspots
 
 HOTSPOTS_LAYER = "SUV hotspots"
 FLOW_VECTORS_LAYER = "Flow velocity"
@@ -381,87 +381,6 @@ def flow_vectors_all_times(
     )
 
 
-def flow_vectors_at_time(
-    ap: np.ndarray,
-    rl: np.ndarray,
-    fh: np.ndarray,
-    mask: np.ndarray,
-    time_index: int,
-    *,
-    phase_layer = None,
-    label_ids = None,
-    max_points = 4000,
-    max_arrow_voxels = 5.0,
-    speed_percentile = 95.0,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return (positions Nx3, displacement Nx3, speed N) for one cardiac phase."""
-    cache = flow_vectors_all_times(
-        ap,
-        rl,
-        fh,
-        mask,
-        phase_layer=phase_layer,
-        label_ids=label_ids,
-        max_points=max_points,
-        max_arrow_voxels=max_arrow_voxels,
-        speed_percentile=speed_percentile,
-    )
-    t = int(np.clip(time_index, 0, max(0, cache.n_time - 1)))
-    if cache.positions.shape[0] == 0:
-        return (
-            np.zeros((0, 3), dtype=np.float64),
-            np.zeros((0, 3), dtype=np.float64),
-            np.zeros(0, dtype=np.float64),
-        )
-    vel = cache.velocities[t]
-    disp = _displacement_from_velocity(
-        vel,
-        max_arrow_voxels=cache.max_arrow_voxels,
-        speed_percentile=cache.speed_percentile,
-    )
-    return cache.positions, disp, cache.magnitudes[t]
-
-
-def add_flow_vectors_layer(
-    viewer: Any,
-    positions: np.ndarray,
-    vectors: np.ndarray,
-    *,
-    reference_layer: Any,
-    name = FLOW_VECTORS_LAYER,
-    features = None,
-    speed_limits = None,
-    colormap = "turbo",
-) -> Any:
-    """Add (replacing any prior) a Vectors layer for the given arrow *positions*/*vectors*, colored by
-    speed via *colormap* if a ``"speed"`` feature is supplied."""
-    for lyr in list(viewer.layers):
-        if lyr.name == name:
-            viewer.layers.remove(lyr)
-    kwargs = {
-        "name": name,
-        "vector_style": "arrow",
-        "edge_width": DEFAULT_FLOW_EDGE_WIDTH,
-        "length": 1.0,
-    }
-    if features and "speed" in features:
-        kwargs["features"] = features
-        kwargs["edge_color"] = "speed"
-        kwargs["edge_colormap"] = colormap
-        speeds = to_numpy(features["speed"]).astype(np.float64)
-        if speed_limits is not None:
-            kwargs["edge_contrast_limits"] = speed_limits
-        elif speeds.size:
-            lo = float(np.percentile(speeds, 2.0))
-            hi = float(np.percentile(speeds, 98.0))
-            kwargs["edge_contrast_limits"] = (lo, hi if hi > lo else lo + 1.0)
-    aff = layer_affine(reference_layer)
-    if aff is not None:
-        kwargs["affine"] = aff
-    data = np.stack([positions, vectors], axis=1)
-    return viewer.add_vectors(data, **kwargs)
-
-
 def _time_index_from_viewer(viewer: Any, phase_layer: Any, n_time: int) -> int:
     """Read cardiac phase from the 4D phase layer dims (not the vectors layer)."""
     t_ax = _time_axis_index_from_layer(phase_layer)
@@ -691,9 +610,3 @@ def add_animated_flow_vectors_layer(
     return playback
 
 
-def voxel_spacing_from_layer(layer: Any) -> tuple[float, float, float]:
-    """*layer*'s (x, y, z) voxel spacing, or ``(1.0, 1.0, 1.0)`` if unavailable."""
-    sp = layer_spacing(layer)
-    if sp is not None and len(sp) >= 3:
-        return (float(sp[0]), float(sp[1]), float(sp[2]))
-    return (1.0, 1.0, 1.0)

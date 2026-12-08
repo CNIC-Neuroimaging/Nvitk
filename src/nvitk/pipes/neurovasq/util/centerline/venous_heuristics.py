@@ -579,7 +579,7 @@ def _score_branch_legacy(
     """Voxel-index scoring with hard mid-X / hemisphere gates on image X."""
     pts = to_numpy(points).astype(np.float64)
     nx, ny, nz = shape
-    cx, cy, cz = float(np.mean(pts[:, 0])), float(np.mean(pts[:, 1])), float(np.mean(pts[:, 2]))
+    cx, cy = float(np.mean(pts[:, 0])), float(np.mean(pts[:, 1]))
     direction = _principal_direction(pts)
     length_score = float(pts.shape[0]) / max(nx, ny, nz)
     mid_x = nx / 2.0

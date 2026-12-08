@@ -17,9 +17,29 @@ The 3D side is driven from the scene:
 
 A driver mobject with an updater keeps every mobject "moving", so manim never caches a static
 frame, which would freeze the 3D background.
+
+Paper renders (``--paper``, :func:`anim_voxels.paper`): animations run at ``PAPER_PLAY`` and
+holds at ``PAPER_HOLD`` of their time, the title card is hidden and each caption is cut to its step
+name; everything else on screen (colour keys, plots and their titles, results, 3D name tags) stays.
+:meth:`GLScene.keyframe` writes a high-resolution still of the 3D layer (no manim text) with a
+JSON sidecar (colour key, labels projected to pixels, camera) when ``ANIM_KEYFRAMES`` is set
+(``--keyframes DIR``); ``paper_figures.py`` composes the figure panels from them.
+
+A journal shows a video's first frame as its still (in the PDF), so a paper render opens on a
+poster: the scene sets up its most representative state and calls :meth:`GLScene.poster`, which grabs
+the composed frame (3D + text) as it is then; after the render that frame is put in front of the video (held ``POSTER_SECONDS``, then cross-faded into the
+start over ``POSTER_FADE``) and also saved as ``<video>_poster.png`` next to it.
 """
 
 from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 
 import numpy as np
 from manim import (
@@ -42,10 +62,38 @@ from manim import (
     smooth,
 )
 
-from anim_voxels import FONT, INK, INK_SOFT, no_text, rgb, smoothstep  # noqa: F401  (re-exported)
+from anim_voxels import FONT, INK, INK_SOFT, no_text, paper, rgb, smoothstep  # noqa: F401  (re-exported)
 from gl_render import GLRenderer, OrbitCamera, Voxels
 
 config.background_color = "#FFFFFF"
+
+PAPER_PLAY = 0.6   # paper render: animation run times x this
+PAPER_HOLD = 0.4   # paper render: holds (waits) x this
+KEYFRAME_SIZE = (3840, 2160)
+POSTER_SECONDS = 1.5  # paper render: the poster frame opens the video for this long ...
+POSTER_FADE = 0.5     # ... then cross-fades into the first frame over this
+
+
+def _prepend_poster(movie: Path, frame: np.ndarray) -> None:
+    """Put *frame* (RGB) in front of *movie* (held, then cross-faded into its first frame) and save
+    it as ``<movie>_poster.png``."""
+    if not movie.is_file() or shutil.which("ffmpeg") is None:
+        return
+    from PIL import Image
+
+    fps = config.frame_rate
+    png = movie.with_name(movie.stem + "_poster.png")
+    Image.fromarray(frame.astype(np.uint8)).save(png, optimize=True)
+    run = lambda *a: subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *a], check=True)  # noqa: E731
+    with tempfile.TemporaryDirectory(dir=movie.parent) as tmp:
+        out = Path(tmp) / movie.name
+        run("-loop", "1", "-framerate", f"{fps:g}", "-t", f"{POSTER_SECONDS + POSTER_FADE:g}", "-i", str(png),
+            "-i", str(movie), "-filter_complex",
+            f"[0:v]fps={fps:g},format=yuv420p,setsar=1[p];[1:v]fps={fps:g},format=yuv420p,setsar=1[v];"
+            f"[p][v]xfade=transition=fade:duration={POSTER_FADE:g}:offset={POSTER_SECONDS:g}[o]",
+            "-map", "[o]", "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", str(out))
+        os.replace(out, movie)
 
 
 class _GLCamera(Camera):
@@ -95,6 +143,74 @@ class GLScene(Scene):
         driver.add_updater(drive)
         self.add(driver)
         self._driver = driver
+        self._paper_head = ""
+        self._keyframe_n = 0
+        self._poster: np.ndarray | None = None
+
+    def render(self, preview: bool = False):
+        out = super().render(preview)
+        if self._poster is not None:
+            _prepend_poster(Path(self.renderer.file_writer.movie_file_path), self._poster)
+        return out
+
+    def poster(self) -> None:
+        """Grab the frame as the scene stands now (3D layer and text, including changes made since
+        the last rendered frame, e.g. a frozen cardiac phase) as the paper video's poster (module
+        docstring); the last call wins. A no-op outside paper renders."""
+        if paper() and not self.renderer.skip_animations:
+            self.renderer.update_frame(self)
+            self._poster = np.array(self.renderer.get_frame()[..., :3])
+
+    # -- pacing (paper render) ------------------------------------------------------------------
+    def play(self, *args, **kwargs) -> None:
+        if paper() and kwargs.get("run_time") is not None:
+            kwargs["run_time"] = max(2.0 / config.frame_rate, float(kwargs["run_time"]) * PAPER_PLAY)
+        super().play(*args, **kwargs)
+
+    def wait(self, duration: float = 1.0, *args, **kwargs) -> None:
+        if paper():
+            duration = max(1.0 / config.frame_rate, float(duration) * PAPER_HOLD)
+        super().wait(duration, *args, **kwargs)
+
+    # -- keyframes (figure stills) --------------------------------------------------------------
+    def keyframe(self, name: str, legend: list[tuple[str, str]] | None = None,
+                 labels: list[tuple[str, np.ndarray, str]] | None = None, view: dict | None = None,
+                 data: dict | None = None, size: tuple[int, int] = KEYFRAME_SIZE) -> None:
+        """Write the 3D layer as it is now to ``$ANIM_KEYFRAMES/<Scene>/<nn>_<name>.png`` (no manim
+        text) plus a JSON sidecar: *legend* ``[(name, '#hex')]``, *labels* ``[(text, world mm,
+        '#hex')]`` projected to pixels, and the camera. *view* (camera parameters) renders it from
+        another viewpoint without moving the scene's camera; *data* (arrays fine) is stored as is,
+        for a plot the figure redraws. A no-op unless ``ANIM_KEYFRAMES`` is set."""
+        root = os.environ.get("ANIM_KEYFRAMES")
+        if not root:
+            return
+        from PIL import Image
+
+        out = Path(root) / type(self).__name__
+        out.mkdir(parents=True, exist_ok=True)
+        self._keyframe_n += 1
+        stem = f"{self._keyframe_n:02d}_{re.sub(r'[^A-Za-z0-9_-]+', '_', name)}"
+        saved = self.cam.params()
+        try:
+            if view:
+                self.cam.set(**view)
+            img = self.gl.snapshot(*size)
+            w, h = size
+            labs = []
+            for text, world, color in labels or []:
+                c = (self.cam.proj(w / h) @ self.cam.view() @ np.r_[np.asarray(world, float), 1.0])
+                if c[3] <= 0:
+                    continue
+                x, y = c[:2] / c[3]
+                labs.append({"text": text, "color": color, "px": [float((x + 1) / 2 * w), float((1 - y) / 2 * h)]})
+            cam = {k: np.asarray(v, float).tolist() for k, v in self.cam.params().items()}
+        finally:
+            self.cam.set(**saved)
+        Image.fromarray(img[..., :3]).save(out / f"{stem}.png", optimize=True)
+        (out / f"{stem}.json").write_text(json.dumps({
+            "name": name, "size": list(size), "legend": [list(x) for x in legend or []], "labels": labs,
+            "camera": cam, "data": data or {}}, indent=1,
+            default=lambda o: np.asarray(o).tolist()))
 
     def add_frame_hook(self, fn) -> None:
         """``fn(dt)`` every frame (a continuously moving 3D element: particles, a pulse)."""
@@ -191,10 +307,16 @@ class GLScene(Scene):
         vox.set(np.array(rgb1), np.array(op1), np.array(size1))
 
     # -- text -----------------------------------------------------------------------------------
-    def fixed(self, *mobs: Mobject, keep: bool = False, drop: tuple = ()) -> None:
+    def fixed(self, *mobs: Mobject, keep: bool = False, drop: tuple = (), paper_drop: bool = False) -> None:
         """Register on-screen text without showing it. With :func:`no_text` it is made fully
         transparent (fading it in shows nothing, the timing stays), unless *keep*: a plot, a colour
-        key or a chart the picture needs is kept, all but its *drop* parts (a title)."""
+        key or a chart the picture needs is kept, all but its *drop* parts (a title). The paper
+        render keeps it all but what is marked *paper_drop* (the title card)."""
+        if paper() and not no_text():
+            if paper_drop:
+                for m in mobs:
+                    m.set_opacity(0.0)
+            return
         if no_text():
             for m in (drop if keep else mobs):
                 m.set_opacity(0.0)
@@ -206,6 +328,16 @@ class GLScene(Scene):
             self.play(FadeIn(new, shift=UP * 0.12), run_time=run_time * 0.55)
 
     def caption(self, step: str, lines: list[tuple[str, str, float]], corner=DL) -> VGroup:
+        if paper():
+            # the step name only; a sub-step caption (indented head) keeps the step it belongs to
+            if step.startswith(" ") and self._paper_head:
+                step = self._paper_head
+            self._paper_head = step
+            head = Text(step, font=FONT, weight=BOLD, color=INK, font_size=21).to_corner(corner, buff=0.4)
+            block = VGroup(head)
+            block.add_background_rectangle(color="#FFFFFF", opacity=0.86, buff=0.12)
+            self.fixed(block)
+            return block
         head = Text(step, font=FONT, weight=BOLD, color=INK, font_size=25)
         body = VGroup(*[Text(t, font=FONT, color=c, font_size=s) for t, c, s in lines]).arrange(
             DOWN, buff=0.15, aligned_edge=LEFT)
@@ -221,7 +353,7 @@ class GLScene(Scene):
         w = Text(who, font=FONT, color=INK_SOFT, font_size=18)
         card = VGroup(t, s, w).arrange(DOWN, buff=0.18, aligned_edge=LEFT).to_corner(DL, buff=0.55)
         card.add_background_rectangle(color="#FFFFFF", opacity=0.86, buff=0.16)
-        self.fixed(card)
+        self.fixed(card, paper_drop=True)
         return card
 
     # -- 3D-anchored labels ---------------------------------------------------------------------

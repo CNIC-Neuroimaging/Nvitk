@@ -34,11 +34,6 @@ SETTINGS_JSON_NAME = "settings.json"
 DATASET_SECTION = "dataset"
 
 
-def settings_json_path() -> Path | None:
-    """Locate ``settings.json``; see :func:`nvitk.core.config_paths.describe_search` for where."""
-    return config_paths.config_file(SETTINGS_JSON_NAME)
-
-
 def load_settings_document() -> dict[str, Any]:
     """The whole parsed ``settings.json`` (``{}`` when absent)."""
     return config_paths.load_json(SETTINGS_JSON_NAME)
@@ -48,14 +43,6 @@ def load_dataset_settings_block() -> dict[str, Any]:
     """The ``dataset`` section of settings, or ``{}``."""
     block = load_settings_document().get(DATASET_SECTION)
     return block if isinstance(block, dict) else {}
-
-
-def configured_dataset_root() -> Path | None:
-    """``dataset.root`` from settings, expanded (``None`` when unset; the path may not exist)."""
-    raw = load_dataset_settings_block().get("root")
-    if raw is None or not str(raw).strip():
-        return None
-    return Path(os.path.expanduser(str(raw).strip()))
 
 
 def configured_sge_dataset_root() -> Path | None:

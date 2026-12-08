@@ -20,7 +20,7 @@ from typing import Any, TextIO
 import click
 
 import nvitk
-from nvitk.core.array import as_backend_array, to_numpy
+from nvitk.core.array import as_backend_array
 from nvitk.core.backend import setup
 from nvitk.cluster.sge import (
     ClusterPaths,
@@ -47,10 +47,7 @@ from nvitk.pipes.neurovasq.stage4_4dflow_segmentation import (
 )
 from nvitk.pipes.neurovasq.util.segmentation.flood_options import flood_cli_args, flood_click_options, flood_settings
 from nvitk.pipes.neurovasq.util.centerline.centerline_io import (
-    centerline_meta_path,
     centerlines_mask_path,
-    export_centerlines_from_segmentation,
-    load_venous_centerlines,
 )
 from nvitk.pipes.neurovasq.util.segmentation.vessel_cd_segmentation import (
     ThrAlgorithm,

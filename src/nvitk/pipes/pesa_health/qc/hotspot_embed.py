@@ -231,7 +231,6 @@ def hotspot_gallery_control_srcdoc(
     measures = sorted(html_map[first_sub])
     if not measures:
         return "<p><em>No hotspot exports generated.</em></p>"
-    first_meas = measures[0]
     pid = _esc(dom_prefix)
 
     # Base64 values to keep the JSON/script safe.

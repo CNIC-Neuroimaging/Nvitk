@@ -14,7 +14,10 @@ The GUI stack is part of every install — the conda package and both `install.s
 ## Layout
 
 The main window (`nvitk.gui.app.run_app`) is napari's viewer plus a right-hand group of
-panels, each its own dock, tabbed together:
+panels, each its own dock, tabbed together. It is for images, meshes and labeling only: setting up
+an analysis dataset, importing measurements and statistics live in `nvitk-statmodels`
+({doc}`../stats-gui/index`).
+
 
 | Panel | What it's for |
 |---|---|
@@ -25,10 +28,9 @@ panels, each its own dock, tabbed together:
 | **DICOM tags** | DICOM header inspection. |
 | **DICOM browser** | Look inside a DICOM folder before loading: studies, series and files from the headers alone; load or export only what you tick, with header edits and anonymization (below). |
 | **Spectral** | Philips spectral base images (SBI): virtual monoenergetic images at any keV (live slider), iodine density, virtual non-contrast, effective Z, electron density, and HU–keV curves (below). |
-| **Data** | Dataset/subject browser over a `DataRepo` ({doc}`../api/db`). |
+| **Data** | Load subjects' images from XNAT or from local pipeline folders. *XNAT setup* (server, projects to index, scan mapping) fills the imaging index (`nvitk.db.imaging_index`), kept apart from any analysis dataset. |
 | **Labeling** | Manual segmentation and re-segmentation of a label layer: Napari's brush, bucket and polygon plus a magic wand, an editable area, grow / shrink / smooth, slice interpolation, merge / split / renumber (below). |
-| **QC** | Quality-control review panels for pipeline outputs. |
-| **Statmodels** | Launches {doc}`the Stats GUI <../stats-gui/index>` as a floating window. |
+| **QC** | Quality-control review panels for pipeline outputs (subjects from the imaging index or local folders). |
 | **Export** | Layer export to disk, view captures, and **scenes**: the whole viewer saved to one file and opened again where it was left (below). |
 | **Layers** | Layer management, a "record pipeline steps" toggle, and the CT display window picker (below). |
 | **Pipeline** | Writes the recorded step sequence (open/mesh/export/...) as JSON. |

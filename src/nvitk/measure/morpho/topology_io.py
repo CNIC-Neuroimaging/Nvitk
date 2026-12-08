@@ -148,11 +148,6 @@ def load_eicab_topology() -> dict[int, VesselInfo]:
     return load_mapping(str(path))
 
 
-# Back-compat aliases (historically misnamed "neurovasq" while content was eICAB).
-default_neurovasq_topology_path = default_eicab_topology_path
-load_neurovasq_topology = load_eicab_topology
-
-
 __all__ = [
     "EICAB_TOPOLOGY_NAME",
     "MOUSE_ROOT_TOPOLOGY_NAME",
@@ -161,10 +156,8 @@ __all__ = [
     "TOPOLOGY_NONE",
     "TopologyMeta",
     "default_eicab_topology_path",
-    "default_neurovasq_topology_path",
     "list_topology_jsons",
     "load_eicab_topology",
-    "load_neurovasq_topology",
     "load_topology",
     "load_topology_meta",
     "parse_topology_meta",

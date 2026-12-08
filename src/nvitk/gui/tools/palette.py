@@ -29,8 +29,6 @@ from qtpy.QtWidgets import (
 
 from nvitk.gui.core.design import (
     COLOR_ACCENT,
-    COLOR_MUTED,
-    COLOR_TEXT,
     SPACE_TIGHT,
     apply_theme,
 )
@@ -280,7 +278,6 @@ def build_commands(viewer: Any, run_tool: Callable[[str], None]) -> list[Command
     *run_tool* is called with a registry tool id; the palette does not know how to
     drive the tool form itself, so selecting a tool hands it back to the dock.
     """
-    from nvitk.gui.tools import quick_ops
     from nvitk.gui.tools.registry import all_tools
 
     commands: list[Command] = []

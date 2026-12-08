@@ -24,8 +24,5 @@ class FilterError(DatasetError):
     """Filter keys or values cannot be applied to the selected table (e.g. unknown column)."""
 
 
-class XnatSyncError(DatasetError):
-    """XNAT download, extraction, or inventory update failed."""
-
 class SettingsError(DatasetError):
     """Error reading settings file."""

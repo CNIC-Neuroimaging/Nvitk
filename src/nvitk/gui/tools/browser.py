@@ -28,7 +28,7 @@ from qtpy.QtWidgets import (
 from nvitk.gui.core import design
 from nvitk.gui.core.icons import icon as make_icon
 from nvitk.gui.core.widgets import ChipFilterBar, Section
-from nvitk.gui.tools.taxonomy import DOMAINS, MODALITIES, SECTIONS, SPECIES, matches, meta_for
+from nvitk.gui.tools.taxonomy import DOMAINS, MODALITIES, PROJECTS, SECTIONS, SPECIES, matches, meta_for
 
 _TOOL_ROLE = Qt.ItemDataRole.UserRole + 1
 _PREFS_KEY = "gui.tool_browser"
@@ -204,9 +204,18 @@ class ToolBrowser(QWidget):
             top.setToolTip(0, section.description)
             top.setData(0, _TOOL_ROLE, f"section:{section.key}")
             self._tree.addTopLevelItem(top)
-            for sub_name in sorted(subs, key=lambda s: (s == "", s.lower())):
+            for sub_name in sorted(subs, key=lambda s: (s not in PROJECTS, s == "", s.lower())):
                 parent = top
-                if sub_name and len(subs) > 1:
+                if sub_name in PROJECTS:
+                    title, hue = PROJECTS[sub_name]
+                    parent = QTreeWidgetItem([sub_name, ""])
+                    parent.setFont(0, bold)
+                    parent.setForeground(0, QBrush(QColor(design.accent(hue))))
+                    parent.setToolTip(0, title)
+                    parent.setData(0, _TOOL_ROLE, f"sub:{section.key}/{sub_name}")
+                    top.addChild(parent)
+                    parent.setExpanded(True)
+                elif sub_name and len(subs) > 1:
                     parent = QTreeWidgetItem([sub_name, ""])
                     parent.setForeground(0, QBrush(QColor(design.COLOR_MUTED)))
                     parent.setData(0, _TOOL_ROLE, f"sub:{section.key}/{sub_name}")

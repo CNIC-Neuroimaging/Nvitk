@@ -1388,9 +1388,6 @@ def build_tool_panel(
             if exe:
                 try:
                     params["pipeline_argv"] = form.build_argv(exe, active_layer=layer)
-                    params["pipeline_layer_bindings"] = form.build_layer_bindings(
-                        active_layer=layer
-                    )
                 except ValueError as exc:
                     notify(str(exc), error=True)
                     return

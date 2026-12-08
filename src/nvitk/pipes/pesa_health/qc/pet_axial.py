@@ -821,12 +821,6 @@ def _dixon_roi_specs() -> list[tuple[str, str, str, tuple[int, ...]]]:
     return out
 
 
-def _load_dixon_ff_map(nifti_dir: Path, region: str) -> Image:
-    """Load the fat-fraction map NIfTI for *region* under *nifti_dir*."""
-    stem = f"{dx_cfg.INPUT_PREFIX}_{region}_FAT_FRACTION"
-    return imread(str(resolve_nii(nifti_dir, stem)), axes="XYZ")
-
-
 def build_dixon_slice_viewer_html(
     lay: BatchLayout,
     subject: str,

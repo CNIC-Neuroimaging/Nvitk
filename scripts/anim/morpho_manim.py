@@ -14,6 +14,7 @@ morphometrics); this file needs numpy, moderngl and manim only. The 3D content i
 Render (manim environment)::
 
     MO_FAST=1 python scripts/anim/morpho_manim.py -ql --fps 15
+    python scripts/anim/morpho_manim.py -qh --fps 30 --paper --keyframes media/paper_keyframes
     python scripts/anim/morpho_manim.py -qh --fps 30              # -> tof_morphometrics.mp4
     python scripts/anim/morpho_manim.py -qh --fps 30 --no-text
 """
@@ -52,7 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from anim_voxels import FONT, INK, INK_FAINT, INK_SOFT, hex_of, rgb, run_scene  # noqa: E402
 from gl_render import Lines, Mesh, Points, Quad, Spheres, Tubes, Voxels  # noqa: E402
 from gl_scene import GLScene, make_axes  # noqa: E402
-from vessel_palette import EICAB_COLORS, colors_of, sequential  # noqa: E402
+from vessel_palette import EICAB_COLORS, EICAB_NAMES, colors_of, sequential  # noqa: E402
 
 DATA_PATH = Path(os.environ.get("MO_STAGES", str(Path(__file__).with_name("morpho_stages.npz"))))
 FAST = os.environ.get("MO_FAST", "0") == "1"
@@ -123,6 +124,12 @@ class TofMorphometrics(GLScene):
         dist = extent / (2 * np.tan(np.radians(12))) * 1.05
         self.set_camera(target=centre, distance=dist * 0.9, phi=72, theta=96, fov=24, shift=SHIFT)
         self.orbit(ORBIT)
+        # figure stills (--keyframes): fixed viewpoints, so the panels compare
+        PV = dict(target=centre, distance=dist * 1.0, phi=72, theta=96, shift=(0.0, 0.0))
+
+        def key(ids) -> list[tuple[str, str]]:
+            return [(EICAB_NAMES[i], EICAB_COLORS[i]) for i in sorted(set(int(x) for x in ids) - {0})
+                    if i in EICAB_NAMES]
 
         # ------------------------------------------------------------------ 0 · voxels
         card = self.title_card("Measuring the arteries: TOF morphometrics",
@@ -130,6 +137,7 @@ class TofMorphometrics(GLScene):
                                "post-processed eICAB labels, 0.5 mm voxels")
         self.voxel_transition(vox, colors_of(lab), np.ones(len(vox)), run_time=T(2.6), delay=world[:, 2], lag=0.7,
                               extra=[FadeIn(card)])
+        self.keyframe("voxels", legend=key(np.unique(lab)), view=PV)
         self.hold(T(2.0))
 
         # ------------------------------------------------------------------ 1 · surfaces
@@ -171,6 +179,8 @@ class TofMorphometrics(GLScene):
         self.orbit(ORBIT * 0.3)
         self.move_camera(run_time=T(2.6), target=zoom_t, distance=zoom_d,
                          shift=(0.0, 0.08))
+        self.keyframe("surface_close", view=dict(target=zoom_t, distance=zoom_d, phi=72, theta=96, shift=(0.0, 0.0)),
+                      data={"vertices": len(mv), "edges": len(e)})
         self.hold(T(2.0))
         self.move_camera(run_time=T(2.0), target=centre, distance=dist * 0.9, shift=SHIFT)
         self.orbit(ORBIT)
@@ -192,6 +202,7 @@ class TofMorphometrics(GLScene):
         self.animate_gl(glassy, run_time=T(1.4))
         self.gl.remove(wire, pts)
         self.animate_gl(lambda f: setattr(lines_lab, "progress", f), run_time=T(3.2))
+        self.keyframe("centerlines", legend=key(plab), view=PV, data={"paths": n_paths})
         self.hold(T(1.2))
 
         # ------------------------------------------------------------------ 3 · two radii (showcase)
@@ -207,6 +218,8 @@ class TofMorphometrics(GLScene):
         self.swap(cap2, cap3)
         focus = 0.5 * (xyz.max(0) + xyz.min(0))
         ext_s = float(np.ptp(xyz, axis=0).max())
+        CV = dict(target=focus, distance=ext_s / (2 * np.tan(np.radians(12))) * 1.4, phi=72, theta=96,
+                  shift=(0.0, 0.0))
         mrgb = colors_of(sel_lab)
         others = sel_lab != lid
 
@@ -271,6 +284,10 @@ class TofMorphometrics(GLScene):
             trail.progress = f
 
         self.animate_gl(roll, run_time=T(6.5))
+        k_mid = int(np.nanargmax(np.where(np.isfinite(r_mis), r_mis, -1)[len(xyz) // 4: 3 * len(xyz) // 4])
+                    + len(xyz) // 4)  # a still of the ball where it is widest, mid-path
+        ball.set(centers=xyz[k_mid:k_mid + 1], radius=np.array([max(r_mis[k_mid], 0.05)], "f4"))
+        self.keyframe("inscribed_sphere", view=CV, legend=[("maximum inscribed sphere", MIS_C)])
         self.gl.remove(ball)
 
         # cross-sections: plane, contour, 36 rays, median circle
@@ -313,6 +330,11 @@ class TofMorphometrics(GLScene):
             self.animate_gl(show_sec, run_time=T(1.1 if fast else 2.4), extra=[FadeIn(dots[k], scale=2)])
             if not fast:
                 self.hold(T(0.6))
+        self.keyframe("cross_sections", view=CV,
+                      legend=[("maximum inscribed sphere", MIS_C), ("cross-section (36 rays, median)", CS_C)],
+                      data={"vessel": name, "s_mm": s_mm, "r_mis": r_mis, "r_cs": r_cs,
+                            "sections": [[float(s_mm[int(sc["index"])]), float(sc["radius"])] for sc in secs],
+                            "mis_color": MIS_C, "cs_color": CS_C})
         part_cs = full_cs.copy()
         part_cs.pointwise_become_partial(full_cs, 0, 0.001)
         self.add(part_cs)
@@ -364,6 +386,10 @@ class TofMorphometrics(GLScene):
         self.hold(T(1.4))
         kbar = self._colorbar(("#F3E9D2", "#E8B04B", "#D0612A", "#7A1631"), "curvature κ (1/mm)", 0.0, 0.6)
         self.animate_gl(lambda f: setattr(curv, "opacity", f), run_time=T(1.2), extra=[FadeIn(kbar)])
+        self.keyframe("curvature", view=CV, data={
+            "colorbar": {"stops": ["#F3E9D2", "#E8B04B", "#D0612A", "#7A1631"], "label": "Curvature (mm⁻¹)",
+                         "lo": 0.0, "hi": 0.6},
+            "path_mm": L, "chord_mm": chord, "tortuosity": tort})
         self.hold(T(2.0))
 
         def to_siphon(f: float) -> None:
@@ -371,6 +397,7 @@ class TofMorphometrics(GLScene):
             curv.opacity = 1.0 - f
 
         self.animate_gl(to_siphon, run_time=T(1.2), extra=[FadeOut(kbar)])
+        self.keyframe("siphon_mask", view=CV, legend=[("siphon", SIPHON_C), ("chord", INK)])
         self.hold(T(2.2))
 
         # ------------------------------------------------------------------ 5 · stenosis (on its own path)
@@ -460,6 +487,13 @@ class TofMorphometrics(GLScene):
         if lesion_on:
             self.animate_gl(lambda f: setattr(les_tube, "opacity", f), run_time=T(0.8),
                             extra=[FadeIn(les_marks)])
+        self.keyframe("lesion", view=dict(target=q_focus, distance=max(q_ext * 0.9, 45.0) / (2 * np.tan(np.radians(12))),
+                                          phi=72, theta=96, shift=(0.0, 0.0)),
+                      legend=[(q_name, EICAB_COLORS.get(q_lid, INK))] + ([("lesion", LESION_C)] if lesion_on else []),
+                      data={"vessel": q_name, "s_mm": q_s, "radius": sig, "reference": ref,
+                            "lesion": [float(q_s[i0]), float(q_s[i1])] if lesion_on else None,
+                            "lesion_info": ls or {}, "ref_color": REF_C, "radius_color": CS_C,
+                            "lesion_color": LESION_C})
         self.hold(T(3.4))
 
         # ------------------------------------------------------------------ 6 · variants (fetal example)
@@ -491,7 +525,7 @@ class TofMorphometrics(GLScene):
         self.orbit(ORBIT * 0.4)
         self.move_camera(run_time=T(1.2), target=c_cow, distance=dist * 0.6, phi=50, shift=(0.0, 0.1))
         self.animate_gl(lambda f: setattr(v_mesh, "opacity", f), run_time=T(1.2))
-        tags = []
+        tags, var_labels = [], []
         ref_pts = {6: (5, 4), 12: (12, 10), 14: (10, 10)}  # where to pin each variant: (own label, else neighbour)
         for r in les:
             own, nb = ref_pts.get(int(r["label"]), (int(r["label"]), int(r["label"])))
@@ -508,8 +542,11 @@ class TofMorphometrics(GLScene):
             offs = {6: (-1.2, 0.5), 12: (0.35, -0.4), 14: (1.3, 0.4)}.get(int(r["label"]), (0.0, 0.2))
             tags.append(self.label_3d(f"{r['vessel_name'].replace('_', ' ')}: {kind}", p, color="#B0302A",
                                       font_size=15, offset=offs))
+            var_labels.append((f"{r['vessel_name'].replace('_', ' ')}: {kind}", p, "#B0302A"))
         if tags:
             self.play(*[FadeIn(t) for t in tags], run_time=T(0.8))
+        self.keyframe("variants", view=dict(target=c_cow, distance=dist * 0.85, phi=50, theta=96, shift=(0.0, 0.0)),
+                      legend=key(np.unique(np.asarray(data["v_mesh_lab"]))), labels=var_labels)
         self.hold(T(3.8))
         if tags:
             self.play(*[FadeOut(t) for t in tags], run_time=T(0.5))
@@ -570,7 +607,13 @@ class TofMorphometrics(GLScene):
         table.to_corner(UR, buff=0.45)
         table.add_background_rectangle(color="#FFFFFF", opacity=0.9, buff=0.15)
         self.fixed(table, keep=True)
+        self.keyframe("surfaces", view=PV, legend=key([lid_ for lid_, _ in rows]),
+                      data={"table": [{"vessel": r["vessel_name"].replace("_", " "), "label": lid_,
+                                       "length_mm": r["main_length_mm"], "diameter_mean_mm": r["diameter_mean_mm"],
+                                       "tortuosity": r["tortuosity_dm"], "volume_mm3": r["volume_mm3"]}
+                                      for lid_, r in rows]})
         self.play(FadeIn(table, shift=LEFT * 0.2), run_time=T(1.0))
+        self.poster()  # paper render opens on the per-vessel surfaces and their measurements
         self.hold(T(5.5))
         self.play(FadeOut(table), FadeOut(cap8), run_time=T(1.0))
         self.hold(T(0.6))

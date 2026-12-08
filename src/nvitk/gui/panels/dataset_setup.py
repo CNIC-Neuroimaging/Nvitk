@@ -1,4 +1,4 @@
-"""Dataset & XNAT setup (Data & QC module): build a dataset from scratch, step by step.
+"""Dataset setup (the Dataset part of ``nvitk-statmodels``): build a dataset from scratch, step by step.
 
 Nothing has to be configured by hand first. A dataset keeps what it learns in its own
 ``catalog/`` folder, next to its tables, and every step below adds to it:
@@ -7,22 +7,20 @@ Nothing has to be configured by hand first. A dataset keeps what it learns in it
 1. **Subjects**: import the subject registry, a sheet with one row per subject and one column per
    identifier it goes by (patient id, MRI id, XNAT label…). Everything later is matched through
    these ids, so this goes first.
-2. **XNAT**: refresh a project into the dataset (subjects, sessions, scans, assets). A project
-   refreshed for the first time is added to the dataset's ``xnat_rules.json`` with the visit,
-   cohort and rule set chosen here, and the series descriptions met are remembered.
-3. **Scan mapping**: the rules that turn a series description into a sequence. The series the
-   last refreshes met that no rule maps are listed; select them and *Map…*, Save, refresh again.
-4. **Image folders**: index local DICOM / NIfTI folders (one sub-folder per subject).
-5. **Measurements**: clinical, cognitive and image sheets in the import editor
+2. **XNAT subjects**: take an XNAT project's subjects, sessions, scans and assets into the
+   dataset from the imaging index (:mod:`nvitk.db.imaging_index`); the projects are indexed and
+   their scans mapped in the image GUI (*Data ▸ XNAT setup*), apart from any dataset.
+3. **Image folders**: index local DICOM / NIfTI folders (one sub-folder per subject).
+4. **Measurements**: clinical, cognitive and image sheets in the import editor
    (:mod:`nvitk.gui.panels.import_editor`). Each import teaches the dataset's ``dataset.json`` the
    column names it used and is recorded there with its recipe.
-6. **Imports so far**: every recorded import, with *Re-import…* to bring a newer delivery of the
+5. **Imports so far**: every recorded import, with *Re-import…* to bring a newer delivery of the
    same file in through the same recipe.
-7. **Pipeline results**: publish the neurovasq results into the dataset (hemodynamics as
+6. **Pipeline results**: publish the neurovasq results into the dataset (hemodynamics as
    ``4dflow_v1``, morphometrics as ``tof_morpho_v1``, each folder matched to its subject by any id
    it has; :func:`nvitk.pipes.neurovasq.sync_measurements.sync_results`), and upload the eICAB / neurovasq
    result folders to each subject's XNAT session (:func:`~nvitk.pipes.neurovasq.util.io.xnat_upload.run_xnat_upload`).
-8. **Delete measurements**: delete rows by conditions (``modality = asl``, a variable, a source
+7. **Delete measurements**: delete rows by conditions (``modality = asl``, a variable, a source
    file…), after a preview and with a backup of the table
    (:mod:`nvitk.gui.panels.measurement_prune`).
 """
@@ -34,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from qtpy.QtCore import Qt, QUrl, Signal
+from qtpy.QtCore import Qt, QUrl
 from qtpy.QtGui import QDesktopServices
 from qtpy.QtWidgets import (
     QAbstractItemView,
@@ -54,78 +52,7 @@ from qtpy.QtWidgets import (
 )
 
 from nvitk.gui.core import design
-from nvitk.gui.core.thread_worker import ThreadWorker
 from nvitk.gui.core.widgets import Section, hint_label
-
-
-class XnatRefreshWorker(ThreadWorker):
-    """Runs :func:`nvitk.db.xnat.sync_xnat_project` (and the pipeline-resource index) off the GUI thread."""
-
-    progress = Signal(str)
-    done = Signal(dict)
-    failed = Signal(str)
-
-    def __init__(self, project: str, *, subjects: str = "", sequences: str = "", password: str = "",
-                 pipelines: bool = True, rebuild_index: bool = True, repo: Any = None,
-                 visit_label: str | None = None, cohort_id: str | None = None, classifier: str | None = None) -> None:
-        super().__init__()
-        self._project = project
-        self._subjects = subjects
-        self._sequences = sequences
-        self._password = password
-        self._pipelines = pipelines
-        self._rebuild_index = rebuild_index
-        self._repo = repo
-        self._project_fields = {"visit_label": visit_label, "cohort_id": cohort_id, "classifier": classifier}
-
-    def run(self) -> None:
-        try:
-            from nvitk.db.config.xnat_rules import ensure_project
-            from nvitk.db.repo import get_repo
-            from nvitk.db.xnat import sync_xnat_project
-            from nvitk.db.xnat_config import load_xnat_profile, resolve_xnat_connection
-
-            repo = self._repo or get_repo()
-            ensure_project(self._project, root=repo.root, **self._project_fields)
-            conn = resolve_xnat_connection(load_xnat_profile(None), project=self._project,
-                                           password=self._password or None)
-            self.progress.emit(f"Reading {self._project} from {conn.server}…")
-            frames = sync_xnat_project(
-                repo, conn, subjects=self._subjects or None, requested_sequences=self._sequences or None,
-                build_sqlite_index=False,
-            )
-            counts = {name: int(len(frame)) for name, frame in frames.items()}
-            if self._pipelines:
-                from nvitk.db.xnat_pipeline_resources import sync_xnat_pipeline_resources
-
-                self.progress.emit("Indexing the pipeline results (neurovasq, eICAB…)…")
-                counts["pipeline assets"] = int(len(sync_xnat_pipeline_resources(
-                    repo, conn, subjects=self._subjects or None, build_sqlite_index=False)))
-            if self._rebuild_index:
-                self.progress.emit("Rebuilding the query index…")
-                repo.build_sqlite_index()
-            self.done.emit(counts)
-        except Exception as exc:  # noqa: BLE001 (network, auth, a project the server does not have)
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
-
-
-class XnatProjectsWorker(ThreadWorker):
-    """Lists the projects the XNAT server (``xnat.json``) lets this user see."""
-
-    done = Signal(list)
-    failed = Signal(str)
-
-    def run(self) -> None:
-        try:
-            from nvitk.db.xnat import connect_xnat
-            from nvitk.db.xnat_config import load_xnat_profile, resolve_xnat_connection
-
-            profile = load_xnat_profile(None)
-            conn = resolve_xnat_connection(profile, project=str(profile.get("default_project") or "") or "-")
-            with connect_xnat(conn) as session:
-                self.done.emit(sorted(str(k) for k in session.projects.keys()))
-        except Exception as exc:  # noqa: BLE001
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
 def _step(title: str, icon: str, hue: str, key: str, *, expanded: bool = False) -> Section:
@@ -144,8 +71,7 @@ class DatasetSetupPanel(QWidget):
 
         root.addWidget(self._build_dataset())
         root.addWidget(self._build_subjects())
-        root.addWidget(self._build_refresh())
-        root.addWidget(self._build_mapping())
+        root.addWidget(self._build_xnat())
         root.addWidget(self._build_folders())
         root.addWidget(self._build_measurements())
         root.addWidget(self._build_sources())
@@ -181,9 +107,8 @@ class DatasetSetupPanel(QWidget):
         box.add_layout(row)
         row = QHBoxLayout()
         for text, tip, slot in (
-            ("Open catalog folder", "The dataset's own settings: dataset.json, xnat_rules.json, import recipes",
-             self._open_catalog),
-            ("Validate", "Check the dataset's dataset.json and xnat_rules.json", self._validate),
+            ("Open catalog folder", "The dataset's own settings: dataset.json, import recipes", self._open_catalog),
+            ("Validate", "Check the dataset's dataset.json", self._validate),
         ):
             button = QPushButton(text)
             button.setToolTip(tip)
@@ -209,200 +134,63 @@ class DatasetSetupPanel(QWidget):
         box.add_layout(row)
         return box
 
-    # 2 · XNAT
-    def _build_refresh(self) -> QWidget:
-        box = _step("2 · XNAT", "refresh", "cyan", "setup.sync")
-        box.setToolTip("Same as nvitk-xnat-sync: read subjects, sessions, scans and assets from an XNAT project")
+    # 2 · XNAT subjects
+    def _build_xnat(self) -> QWidget:
+        box = _step("2 · XNAT subjects", "server", "cyan", "setup.xnat")
         box.add(hint_label(
-            "Read a project into the dataset. The first refresh of a project adds it to the dataset's scan "
-            "mapping with the visit and cohort below and lists the series it met in step 3; map them, then "
-            "refresh again to take their scans. XNAT labels already in the registry join their subject."))
+            "Take an XNAT project's subjects, sessions and scans into the dataset, from the imaging index. "
+            "Projects are indexed, and their scans mapped, in nvitk ▸ Data ▸ XNAT setup."))
         form = QFormLayout()
-        prow = QHBoxLayout()
-        self._sync_project = QComboBox()
-        self._sync_project.setEditable(True)
-        self._sync_project.lineEdit().setPlaceholderText("XNAT project id")
-        self._sync_project.currentTextChanged.connect(lambda _t: self._fill_project_fields())
-        list_button = QPushButton("List")
-        list_button.setToolTip("List the projects the XNAT server (xnat.json) lets you see")
-        list_button.clicked.connect(self._list_server_projects)
-        prow.addWidget(self._sync_project, 1)
-        prow.addWidget(list_button)
-        form.addRow("Project", prow)
-        self._sync_visit = QLineEdit()
-        self._sync_visit.setPlaceholderText("visit label of its sessions (e.g. 1, baseline)")
-        form.addRow("Visit", self._sync_visit)
-        self._sync_cohort = QLineEdit()
-        self._sync_cohort.setPlaceholderText("cohort its subjects join (default: the project id)")
-        form.addRow("Cohort", self._sync_cohort)
-        self._sync_ruleset = QComboBox()
-        self._sync_ruleset.setEditable(True)
-        self._sync_ruleset.setToolTip("Scan-mapping rule set its scans go through; a new name starts an empty one")
-        form.addRow("Rule set", self._sync_ruleset)
-        self._sync_subjects = QLineEdit()
-        self._sync_subjects.setPlaceholderText("all subjects (or labels, comma separated)")
-        form.addRow("Subjects", self._sync_subjects)
-        self._sync_sequences = QLineEdit()
-        self._sync_sequences.setPlaceholderText("every mapped sequence (or TOF, 4DFLOW_AP, …)")
-        form.addRow("Sequences", self._sync_sequences)
-        self._sync_password = QLineEdit()
-        self._sync_password.setEchoMode(QLineEdit.Password)
-        self._sync_password.setPlaceholderText("only if ~/.netrc has no entry (never stored)")
-        form.addRow("Password", self._sync_password)
+        self._xnat_project = QComboBox()
+        self._xnat_cohort = QLineEdit()
+        self._xnat_cohort.setPlaceholderText("default: the project's cohort")
+        form.addRow("Project", self._xnat_project)
+        form.addRow("Cohort", self._xnat_cohort)
         box.add_layout(form)
-        self._sync_pipelines = QCheckBox("Also index the pipeline results (neurovasq, eICAB, 4dflows)")
-        self._sync_pipelines.setChecked(True)
-        self._sync_index = QCheckBox("Rebuild the query index afterwards")
-        self._sync_index.setChecked(True)
-        box.add(self._sync_pipelines)
-        box.add(self._sync_index)
         row = QHBoxLayout()
-        self._sync_button = QPushButton("Refresh from XNAT")
-        self._sync_button.setToolTip("Read the project from XNAT into the dataset tables (asks first)")
-        self._sync_button.clicked.connect(self._refresh_from_xnat)
-        row.addWidget(self._sync_button)
+        take = QPushButton("Take into the dataset")
+        take.clicked.connect(self._take_xnat_project)
+        row.addWidget(take)
         row.addStretch(1)
         box.add_layout(row)
-        self._sync_text = hint_label("Downloads no images: only the tables that list them.")
-        box.add(self._sync_text)
-        self._sync_worker: XnatRefreshWorker | None = None
+        self._xnat_text = hint_label("")
+        box.add(self._xnat_text)
         return box
 
     def _fill_projects(self) -> None:
-        from nvitk.db.config.xnat_rules import load_document
+        from nvitk.db.imaging_index import indexed_projects
 
         try:
-            doc = load_document()
-        except Exception:  # noqa: BLE001
-            doc = {}
-        text = self._sync_project.currentText()
-        projects = sorted((doc.get("projects") or {}).keys())
-        try:
-            from nvitk.db.xnat_config import load_xnat_profile
+            projects = indexed_projects()
+        except Exception:  # noqa: BLE001 - an unreadable index lists nothing
+            projects = []
+        for combo in (self._xnat_project, getattr(self, "_upload_project", None)):
+            if combo is None:
+                continue
+            current = combo.currentText()
+            combo.clear()
+            combo.addItems(projects)
+            combo.setCurrentText(current or (projects[0] if projects else ""))
+        if not projects:
+            self._xnat_text.setText("No XNAT project indexed yet (nvitk ▸ Data ▸ XNAT setup).")
 
-            default = str(load_xnat_profile(None).get("default_project") or "")
-        except Exception:  # noqa: BLE001
-            default = ""
-        if default and default not in projects:
-            projects.append(default)
-        self._sync_project.blockSignals(True)
-        self._sync_project.clear()
-        self._sync_project.addItems(projects)
-        self._sync_project.setCurrentText(text or default or (projects[0] if projects else ""))
-        self._sync_project.blockSignals(False)
-        upload = getattr(self, "_upload_project", None)
-        if upload is not None:
-            current = upload.currentText()
-            upload.clear()
-            upload.addItems(projects)
-            upload.setCurrentText(current or default or (projects[0] if projects else ""))
-        rulesets = sorted((doc.get("classifiers") or {}).keys())
-        current = self._sync_ruleset.currentText()
-        self._sync_ruleset.blockSignals(True)
-        self._sync_ruleset.clear()
-        self._sync_ruleset.addItems(rulesets)
-        self._sync_ruleset.setCurrentText(current or str(doc.get("default_classifier") or ""))
-        self._sync_ruleset.blockSignals(False)
-        self._fill_project_fields()
-
-    def _fill_project_fields(self) -> None:
-        """Show what the dataset's rules say about the chosen project (empty for a new one)."""
-        from nvitk.db.config.xnat_rules import load_document
-
-        pid = self._sync_project.currentText().strip()
-        try:
-            doc = load_document()
-        except Exception:  # noqa: BLE001
-            doc = {}
-        spec = (doc.get("projects") or {}).get(pid) or {}
-        visit = spec.get("visit_label") or (doc.get("visit_labels") or {}).get(pid) or ""
-        self._sync_visit.setText(str(visit))
-        self._sync_cohort.setText(str(spec.get("cohort_id") or ""))
-        self._sync_ruleset.setCurrentText(str(spec.get("classifier") or doc.get("default_classifier") or "default"))
-
-    def _list_server_projects(self) -> None:
-        worker = XnatProjectsWorker()
-        worker.setParent(self)
-        worker.done.connect(self._server_projects)
-        worker.failed.connect(lambda m: self._sync_text.setText(f"Could not list the projects: {m}"))
-        self._workers.append(worker)
-        self._sync_text.setText("Asking the XNAT server for its projects…")
-        worker.start()
-
-    def _server_projects(self, projects: list) -> None:
-        text = self._sync_project.currentText()
-        known = {self._sync_project.itemText(i) for i in range(self._sync_project.count())}
-        for pid in projects:
-            if pid not in known:
-                self._sync_project.addItem(pid)
-        self._sync_project.setCurrentText(text)
-        self._sync_text.setText(f"{len(projects)} project(s) on the server; pick one and refresh.")
-
-    def _refresh_from_xnat(self) -> None:
+    def _take_xnat_project(self) -> None:
+        from nvitk.db.imaging_index import copy_project_to_dataset
         from nvitk.db.repo import get_repo
 
-        if self._sync_worker is not None and self._sync_worker.isRunning():
-            return
-        project = self._sync_project.currentText().strip()
+        project = self._xnat_project.currentText().strip()
         if not project:
-            self._sync_text.setText("Choose an XNAT project.")
             return
         try:
-            repo = get_repo()
+            counts = copy_project_to_dataset(get_repo(), project, cohort_id=self._xnat_cohort.text().strip() or None)
         except Exception as exc:  # noqa: BLE001
-            self._sync_text.setText(f"No dataset: {exc}")
+            self._xnat_text.setText(f"Could not take {project}: {exc}")
             return
-        subjects = self._sync_subjects.text().strip()
-        answer = QMessageBox.question(
-            self, "Refresh from XNAT",
-            f"Read {project} ({subjects or 'all subjects'}) from XNAT into the dataset at\n{repo.root}?\n\n"
-            "The subjects, sessions, scans and assets rows of those subjects are rewritten.",
-        )
-        if answer != QMessageBox.Yes:
-            return
-        worker = XnatRefreshWorker(
-            project, subjects=subjects, sequences=self._sync_sequences.text().strip(),
-            password=self._sync_password.text(), pipelines=self._sync_pipelines.isChecked(),
-            rebuild_index=self._sync_index.isChecked(), repo=repo,
-            visit_label=self._sync_visit.text().strip(), cohort_id=self._sync_cohort.text().strip() or None,
-            classifier=self._sync_ruleset.currentText().strip() or None,
-        )
-        worker.setParent(self)
-        worker.progress.connect(self._sync_text.setText)
-        worker.done.connect(self._sync_done)
-        worker.failed.connect(lambda message: self._sync_text.setText(f"Refresh failed: {message}"))
-        worker.finished.connect(lambda: self._sync_button.setEnabled(True))
-        self._sync_password.clear()
-        self._sync_button.setEnabled(False)
-        self._sync_text.setText(f"Connecting to XNAT ({project})…")
-        self._sync_worker = worker
-        worker.start()
+        self._xnat_text.setText(f"{project}: " + ", ".join(f"{t} {n}" for t, n in counts.items()) + " rows.")
 
-    def _sync_done(self, counts: dict) -> None:
-        unmapped = int(counts.pop("unmapped series", 0) or 0)
-        parts = [f"{name} {n}" for name, n in counts.items() if n]
-        text = "Refreshed: " + (", ".join(parts) if parts else "nothing new") + " rows."
-        if unmapped:
-            text += f"\n{unmapped} series description(s) no rule maps yet: map them in step 3, Save, and refresh again."
-        self._sync_text.setText(text)
-        self.refresh()
-
-    # 3 · scan mapping
-    def _build_mapping(self) -> QWidget:
-        from nvitk.gui.panels.xnat_rules_editor import XnatRulesEditor
-
-        box = _step("3 · Scan mapping", "server", "purple", "setup.xnat")
-        box.add(hint_label(
-            "How a scan's series description becomes a sequence (TOF, T1, 4DFLOW_AP…). Scans no rule maps "
-            "are not taken. The rules are the dataset's own (catalog/xnat_rules.json)."))
-        self._rules_editor = XnatRulesEditor()
-        self._rules_editor.saved.connect(lambda _p: self.refresh())
-        box.add(self._rules_editor)
-        return box
-
-    # 4 · folders
+    # 3 · folders
     def _build_folders(self) -> QWidget:
-        box = _step("4 · Image folders", "folder", "orange", "data.local_roots")
+        box = _step("3 · Image folders", "folder", "orange", "data.local_roots")
         box.add(hint_label(
             "Index a folder of images already on disk: one sub-folder per subject, named by any id the subject "
             "has (registry ids, XNAT label). The files are listed in assets; nothing is copied."))
@@ -454,9 +242,9 @@ class DatasetSetupPanel(QWidget):
 
         threading.Thread(target=work, name="nvitk-index-folder", daemon=True).start()
 
-    # 5 · measurements
+    # 4 · measurements
     def _build_measurements(self) -> QWidget:
-        box = _step("5 · Measurements", "import", "orange", "setup.import")
+        box = _step("4 · Measurements", "import", "orange", "setup.import")
         box.add(hint_label(
             "Open a CSV / Excel sheet in the import editor: edit the table if needed, say what each column is "
             "(subject id — any id the subjects have —, visit, a variable; for images its region and pipeline "
@@ -477,11 +265,11 @@ class DatasetSetupPanel(QWidget):
         box.add(self._import_text)
         return box
 
-    # 6 · imports so far
+    # 5 · imports so far
     def _build_sources(self) -> QWidget:
         from nvitk.gui.core.widgets import resizable
 
-        box = _step("6 · Imports so far", "table", "cyan", "setup.sources")
+        box = _step("5 · Imports so far", "table", "cyan", "setup.sources")
         self._sources = QTableWidget(0, 6)
         self._sources.setHorizontalHeaderLabels(["File", "Sheet", "Kind", "Rows", "Imported", "Recipe"])
         self._sources.verticalHeader().setVisible(False)
@@ -541,7 +329,7 @@ class DatasetSetupPanel(QWidget):
 
     # status
     def refresh(self) -> None:
-        from nvitk.db.config import dataset_config, xnat_rules
+        from nvitk.db.config import dataset_config
 
         if getattr(self, "_prune", None) is not None:
             self._prune.refresh()
@@ -559,22 +347,9 @@ class DatasetSetupPanel(QWidget):
         else:
             n = len([e for e in dataset_config.recorded_sources() if e.get("kind")])
             lines.append(f"dataset.json: {n} import(s) recorded  ({cfg_path})")
-        rules_path = xnat_rules.config_path()
-        if rules_path is None:
-            lines.append("xnat_rules.json: not yet — the first XNAT refresh (or Save in step 3) creates it")
-        else:
-            try:
-                rules = xnat_rules.load_xnat_rules()
-                n_rules = sum(len(c.rules) for c in rules.classifiers.values())
-                lines.append(f"xnat_rules.json: {len(rules.projects)} project(s), {n_rules} rule(s)  ({rules_path})")
-            except Exception as exc:  # noqa: BLE001
-                lines.append(f"xnat_rules.json: unreadable ({exc})")
         self._dataset_text.setText("\n".join(lines))
         self._fill_projects()
         self._fill_sources()
-        editor = getattr(self, "_rules_editor", None)
-        if editor is not None and not editor._dirty:
-            editor.reload()
 
     def _catalog_dir(self) -> Path | None:
         try:
@@ -592,10 +367,10 @@ class DatasetSetupPanel(QWidget):
     def _validate(self) -> None:
         import json
 
-        from nvitk.db.config import dataset_config, xnat_rules
+        from nvitk.db.config import dataset_config
 
         out = []
-        for name, module in (("dataset.json", dataset_config), ("xnat_rules.json", xnat_rules)):
+        for name, module in (("dataset.json", dataset_config),):
             path = module.config_path()
             if path is None:
                 out.append(f"{name}: not created yet (the packaged default applies)")
@@ -607,9 +382,9 @@ class DatasetSetupPanel(QWidget):
             out.append(f"{name}: {'ok' if not problems else '; '.join(problems[:4])}")
         self._dataset_text.setText("\n".join(out))
 
-    # 7 · pipeline results
+    # 6 · pipeline results
     def _build_results(self) -> QWidget:
-        box = _step("7 · Pipeline results", "pipeline", "green", "setup.results")
+        box = _step("6 · Pipeline results", "pipeline", "green", "setup.results")
         box.add(hint_label(
             "The neurovasq / eICAB results folder: one sub-folder per subject, named by its XNAT label. Publish puts "
             "the hemodynamics (4dflow_v1) and morphometrics (tof_morpho_v1) into the dataset, the one version it "
@@ -688,11 +463,11 @@ class DatasetSetupPanel(QWidget):
         box.add(self._results_text)
         return box
 
-    # 8 · delete measurements
+    # 7 · delete measurements
     def _build_prune(self) -> QWidget:
         from nvitk.gui.panels.measurement_prune import MeasurementPruneWidget
 
-        box = _step("8 · Delete measurements", "trash", "red", "setup.prune")
+        box = _step("7 · Delete measurements", "trash", "red", "setup.prune")
         self._prune = MeasurementPruneWidget(box)
         box.add(self._prune)
         return box
@@ -867,4 +642,4 @@ class DatasetSetupPanel(QWidget):
         self.refresh()
 
 
-__all__ = ["DatasetSetupPanel", "XnatProjectsWorker", "XnatRefreshWorker"]
+__all__ = ["DatasetSetupPanel"]

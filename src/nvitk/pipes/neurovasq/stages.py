@@ -85,17 +85,38 @@ DEFAULT_STAGES: str = (
 )
 
 STAGE_LABELS: dict[str, str] = {
-    STAGE_DOWNLOAD: "XNAT download",
-    STAGE_CONVERT: "DICOM → NIfTI",
-    STAGE_EICAB: "eICAB (TOF)",
-    STAGE_REG: "FLIRT TOF → 4D flow",
-    STAGE_CENTERLINE: "centerlines + venous",
-    STAGE_SEG: "CD segmentation (4D)",
-    STAGE_SEG_T: "CD segmentation (4D+t)",
-    STAGE_LOC: "LOC generation",
-    STAGE_MEASURE: "flow measurement",
+    STAGE_DOWNLOAD: "Download DICOMs from XNAT",
+    STAGE_CONVERT: "DICOM → NIfTI + 4D flow volumes",
+    STAGE_EICAB: "eICAB vessel segmentation (TOF)",
+    STAGE_REG: "Register TOF → 4D flow",
+    STAGE_CENTERLINE: "Vessel labels and centerlines in 4D flow",
+    STAGE_SEG: "Lumen segmentation (4D flow)",
+    STAGE_SEG_T: "Lumen segmentation per cardiac phase",
+    STAGE_LOC: "Measurement planes",
+    STAGE_MEASURE: "Hemodynamics: flow, PI, RI, PWV",
     STAGE_MORPHOMETRICS: "TOF morphometrics",
-    STAGE_XNAT_UPLOAD: "XNAT results upload",
+    STAGE_XNAT_UPLOAD: "Upload results to XNAT",
+    STAGE_AUTOQC: "AutoQC of the cohort's measurements",
+}
+
+#: The stages by branch, in the order they run: what the GUI lists.
+STAGE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Images", (STAGE_DOWNLOAD, STAGE_CONVERT)),
+    ("TOF morphometrics", (STAGE_EICAB, STAGE_MORPHOMETRICS)),
+    ("4D flow hemodynamics", (STAGE_REG, STAGE_CENTERLINE, STAGE_SEG, STAGE_SEG_T, STAGE_LOC, STAGE_MEASURE)),
+    ("Results", (STAGE_XNAT_UPLOAD, STAGE_AUTOQC)),
+)
+
+#: Named stage selections: the branches alone, or both.
+STAGE_PRESETS: dict[str, tuple[str, ...]] = {
+    "Full (morphometrics + hemodynamics)": (
+        STAGE_CONVERT, STAGE_EICAB, STAGE_REG, STAGE_CENTERLINE, STAGE_SEG, STAGE_LOC, STAGE_MEASURE,
+        STAGE_MORPHOMETRICS,
+    ),
+    "TOF morphometrics": (STAGE_CONVERT, STAGE_EICAB, STAGE_MORPHOMETRICS),
+    "4D flow hemodynamics": (
+        STAGE_CONVERT, STAGE_EICAB, STAGE_REG, STAGE_CENTERLINE, STAGE_SEG, STAGE_LOC, STAGE_MEASURE,
+    ),
 }
 
 
@@ -123,7 +144,9 @@ __all__ = [
     "STAGE_CONVERT",
     "STAGE_DOWNLOAD",
     "STAGE_EICAB",
+    "STAGE_GROUPS",
     "STAGE_LABELS",
+    "STAGE_PRESETS",
     "STAGE_LOC",
     "STAGE_MEASURE",
     "STAGE_MORPHOMETRICS",

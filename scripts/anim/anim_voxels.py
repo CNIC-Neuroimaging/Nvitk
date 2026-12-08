@@ -42,6 +42,13 @@ from manim import (
     linear,
 )
 
+def paper() -> bool:
+    """Whether this is the direct paper render (module docstring); read at call time."""
+    return os.environ.get("ANIM_PAPER", "0") == "1"
+
+
+# (manim's Text spaces Liberation Sans unevenly, so the paper videos keep DejaVu Sans; the figure
+# panels set their text in Arial / Liberation Sans with matplotlib)
 FONT = "DejaVu Sans"
 
 
@@ -246,13 +253,24 @@ def run_scene(script: str, scene: str, output: str) -> None:
     ``python <scene>_manim.py [--no-text] [manim options]`` renders *scene* to *output* (with a
     ``_notext`` suffix for the text-free version) unless ``-o`` is given. Run it with the manim
     environment's Python.
+
+    ``--paper`` renders the direct paper version (``_paper`` suffix) and ``--keyframes DIR`` writes
+    the scene's marked stills to *DIR* (see the module docstring).
     """
     args = sys.argv[1:]
     no_text = "--no-text" in args
-    args = [a for a in args if a != "--no-text"]
+    is_paper = "--paper" in args
+    if "--keyframes" in args:
+        i = args.index("--keyframes")
+        os.environ["ANIM_KEYFRAMES"] = os.path.abspath(args[i + 1])
+        del args[i:i + 2]
+    args = [a for a in args if a not in ("--no-text", "--paper")]
     if no_text:
         os.environ["ANIM_NO_TEXT"] = "1"  # read by no_text() while the scene builds
         output += "_notext"
+    if is_paper:
+        os.environ["ANIM_PAPER"] = "1"
+        output += "_paper"
     if "-o" not in args and "--output_file" not in args:
         args += ["-o", output]
     from manim.__main__ import main
@@ -264,6 +282,7 @@ def run_scene(script: str, scene: str, output: str) -> None:
 __all__ = [
     "CUBE_FILL_RATIO",
     "no_text",
+    "paper",
     "CaptionScene",
     "FONT",
     "INK",

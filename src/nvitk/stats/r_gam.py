@@ -40,7 +40,7 @@ import numpy as np
 import pandas as pd
 
 from nvitk.core.logger import Logger
-from .frame_ops import _as_factor_preserving_order, factors_for_r
+from .frame_ops import factors_for_r
 
 log = Logger()
 

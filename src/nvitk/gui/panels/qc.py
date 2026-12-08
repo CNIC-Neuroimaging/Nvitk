@@ -34,7 +34,14 @@ from nvitk.db.pipeline_assets import (
     XNAT_RESOURCE_NEUROVASQ,
     resource_label_to_asset_slot,
 )
-from nvitk.db.repo import DataRepo, get_repo_from_settings
+from nvitk.db.imaging_index import index_repo
+
+
+def _measurements_repo():
+    """The analysis dataset (settings.json) whose measurements the reviews mark."""
+    from nvitk.db.repo import get_repo
+
+    return get_repo()
 from nvitk.db.xnat_projects import get_xnat_project, list_xnat_project_ids
 from nvitk.gui.core.log_panel import gui_log
 from nvitk.gui.tools.runner import notify
@@ -247,20 +254,13 @@ class QcPanel(QWidget):
         self._tof_review = tof_review
         self._embedded = bool(embedded)
 
-        try:
-            self._repo: DataRepo = get_repo_from_settings()
-            if isinstance(self._repo, tuple):
-                self._repo = self._repo[0]
-        except Exception:
-            from nvitk.db.repo import DataRepo as _DR, _default_dataset_root
-
-            self._repo = _DR(_default_dataset_root(), auto_scaffold=True)
+        # Subjects and their XNAT pipeline results come from the imaging index; the review
+        # decisions go onto the measurements, in the analysis dataset of settings.json.
+        self._index = index_repo()
 
         from nvitk.gui.core import design
-        from nvitk.gui.core.dataset_root import DatasetRootButton, dataset_bus
         from nvitk.gui.core.widgets import IconButton, SegmentedButtons, hint_label, primary_button
 
-        dataset_bus().changed.connect(self._on_dataset_changed)
         self._status = hint_label("Pick a subject, then Load.")
 
         # The source: the combo carries the state (scripts set it), the segmented switch shows it.
@@ -270,7 +270,7 @@ class QcPanel(QWidget):
         self._source.setVisible(False)
         self._source_switch = SegmentedButtons(
             [(SOURCE_XNAT, "XNAT", "server",
-              "Subjects whose pipeline results are indexed in the dataset catalog, downloaded from XNAT"),
+              "Subjects whose pipeline results are in the indexed XNAT projects, downloaded from XNAT"),
              (SOURCE_LOCAL, "Local folders", "folder", "NIfTI and results folders on disk (no XNAT password)")],
             current=SOURCE_XNAT,
         )
@@ -308,14 +308,10 @@ class QcPanel(QWidget):
         if self._embedded:
             lay.setContentsMargins(0, 0, 0, 0)
             self._pipeline.setVisible(False)  # the hub's pipeline choice drives it
-        # Top row: where the subjects come from (and, standalone, the dataset the reviews go to;
-        # the hub shows that one itself).
         source_head = QHBoxLayout()
         source_head.setSpacing(design.SPACE_TIGHT)
         source_head.addWidget(self._source_switch)
         source_head.addStretch(1)
-        if not self._embedded:
-            source_head.addWidget(DatasetRootButton())
         lay.addLayout(source_head)
         lay.addWidget(self._source)
         if not self._embedded:
@@ -526,23 +522,11 @@ class QcPanel(QWidget):
             if self._current_pipeline() == PIPELINE_EICAB:
                 from nvitk.gui.viz.tof_qc_review import subject_review_status
 
-                self._qc_statuses = subject_review_status(self._repo)
+                self._qc_statuses = subject_review_status(_measurements_repo())
             else:
-                self._qc_statuses = subject_qc_status_summary(repo=self._repo)
-        except Exception:
+                self._qc_statuses = subject_qc_status_summary(repo=_measurements_repo())
+        except Exception:  # noqa: BLE001 - no dataset with measurements: no review marks
             self._qc_statuses = {}
-
-    def _on_dataset_changed(self, _root: str) -> None:
-        """The working dataset changed (Data / Analysis / Statmodels switch): reload from it."""
-        try:
-            repo = get_repo_from_settings()
-            self._repo = repo[0] if isinstance(repo, tuple) else repo
-        except Exception:  # noqa: BLE001
-            return
-        try:
-            self._reload_subjects()
-        except Exception:  # noqa: BLE001
-            pass
 
     def _reload_subjects(self) -> None:
         """Refresh QC statuses and reload the subject list from the currently selected source."""
@@ -559,7 +543,7 @@ class QcPanel(QWidget):
         slot = self._required_slot()
         self._all_subjects = []
         try:
-            assets = self._repo._load_table_frame("assets", use_sqlite=True)
+            assets = self._index._load_table_frame("assets", use_sqlite=True)
             if not assets.empty and "asset_slot" in assets.columns:
                 hit = assets[assets["asset_slot"].astype(str) == slot]
                 if "resource_label" in assets.columns:
@@ -584,8 +568,8 @@ class QcPanel(QWidget):
             else:
                 subjects = []
 
-            if project_id and self._repo.catalog.table_exists("sessions"):
-                sessions = self._repo._load_table_frame(
+            if project_id and self._index.catalog.table_exists("sessions"):
+                sessions = self._index._load_table_frame(
                     "sessions",
                     filters={"project_id": project_id},
                     use_sqlite=True,
@@ -916,7 +900,7 @@ class QcPanel(QWidget):
                     notify(f"Morphometrics tables skipped: {morpho_exc}", error=True)
                 if self._tof_review is not None:
                     self._tof_review.on_revised = self._on_subject_revised
-                    self._tof_review.load_subject(subject_uid, self._repo)
+                    self._tof_review.load_subject(subject_uid, _measurements_repo())
                 shown = (f"; {counts.get('vessels', 0)} vessel(s), {counts.get('lesions', 0)} lesion(s) "
                          "in the results window") if counts else "; no stage-7 morphometrics found"
                 notify(f"QC loaded eicab subject {subject_uid}{shown}.")

@@ -12,7 +12,7 @@ from typing import Any, Iterable, Sequence
 
 from nvitk.core import as_backend_array
 from nvitk.core.array import to_numpy
-from nvitk.core.backend import get_current_backend, setup
+from nvitk.core.backend import setup
 from nvitk.core.logger import Logger
 from nvitk.types import Image
 

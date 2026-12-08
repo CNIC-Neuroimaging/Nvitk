@@ -5,7 +5,12 @@ from __future__ import annotations
 
 import numpy as np
 
-from anim_voxels import rgb
+
+def rgb(color: str) -> np.ndarray:
+    """``#RRGGBB`` -> float RGB in [0, 1] (as :func:`anim_voxels.rgb`; kept here so the palette
+    imports without manim, for the matplotlib figures)."""
+    c = color.lstrip("#")
+    return np.array([int(c[i : i + 2], 16) for i in (0, 2, 4)], dtype=float) / 255.0
 
 #: eICAB label ids (nvitk.pipes.neurovasq.labels EICAB_*).
 EICAB_COLORS = {

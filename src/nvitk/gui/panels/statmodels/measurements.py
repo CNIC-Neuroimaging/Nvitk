@@ -23,7 +23,6 @@ from __future__ import annotations
 # Dependencies
 from typing import Any, Mapping, Sequence
 
-import pandas as pd
 from qtpy.QtCore import QThread, Qt, Signal
 from qtpy.QtWidgets import (
     QCheckBox,

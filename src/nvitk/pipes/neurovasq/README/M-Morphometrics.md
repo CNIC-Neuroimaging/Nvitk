@@ -700,8 +700,26 @@ one skeleton node away from the junction.
   `daughter_parent_radius_ratios_json`, and `daughter_area_ratio_sum_r2_over_parent_r2`.
 - The last one is Σ r_d² / r_p², the area-conservation (Murray) ratio: 1 means the area is
   preserved.
-- `daughter_pair_angles_deg_json` and its `_min` / `_max` give the angles between daughter
-  directions, 5 skeleton steps out.
+- `daughter_pair_angles_deg_json` and its `_min` / `_max` give the angles between the daughters,
+  per *junction*, since 2026-12-07:
+  - **Junctions.** Branch points within `max(BRANCH_ANGLE_JUNCTION_MM` = 1 mm, local radius) of
+    each other along the skeleton are one junction: a tubular bifurcation often skeletonises
+    into 2-3 branch points. The angles are on the junction's owner row, its member nearest the
+    root (`junction_owner`, `junction_id`, `junction_n_branchpoints`). The other members have
+    NaN angles.
+  - **Directions.** Each daughter's direction is a line fitted to its skeleton over
+    `BRANCH_ANGLE_WINDOW_MM` = 3 mm beyond the junction zone.
+  - **Excluded.** A daughter makes no angle if:
+    - it does not reach `max(BRANCH_ANGLE_MIN_BRANCH_MM` = 2 mm, 2 × the junction radius)
+      beyond the zone (a spur);
+    - it runs back towards the root (a skeleton loop).
+
+    Two daughters that meet again within 9 mm (a hole in the lumen) make no angle with each
+    other. `junction_n_branches` counts the daughters that do.
+  - **Before this change.** The angle came from a 5-voxel step at every branch point, spurs
+    included. That gave lattice values (0, 35.3, 45, 90°: 43 % of the angles on 5 subjects) and
+    per-vessel min / max set by spurs. On synthetic Y vessels (0.5 mm voxels, 20-150°, random 3D
+    orientations) the mean error of the vessel maximum was 26°; it is now 4°.
 
 ### `01_Tree_Summary`
 

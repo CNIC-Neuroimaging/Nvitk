@@ -7,7 +7,6 @@ from typing import Mapping
 
 import numpy as np
 
-from nvitk.core.array import to_numpy
 
 
 def unit_vector(v: np.ndarray) -> np.ndarray:

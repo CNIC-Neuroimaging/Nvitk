@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
 
-from nvitk.core.array import as_backend_array, to_numpy
+from nvitk.core.array import as_backend_array
 from nvitk.core.backend import setup, get_current_backend
 from nvitk.types import Image
 

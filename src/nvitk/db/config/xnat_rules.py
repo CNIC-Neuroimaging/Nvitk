@@ -1,8 +1,9 @@
 """XNAT project mapping as configuration: projects, scan classification rules, asset slots.
 
-``<dataset>/catalog/xnat_rules.json`` belongs to the dataset and is grown from the GUI rather than
-written by hand: it does not have to exist, a project is added the first time it is refreshed from
-XNAT (:func:`ensure_project`), the series descriptions each refresh met are kept beside it
+``catalog/xnat_rules.json`` of the imaging index (:mod:`nvitk.db.imaging_index`, apart from any
+analysis dataset) is grown from the GUI rather than written by hand: it does not have to exist, a
+project is added the first time it is refreshed from XNAT (:func:`ensure_project`), the series
+descriptions each refresh met are kept beside it
 (``xnat_series.json``, :func:`record_series`), and those no rule maps yet are offered in the
 scan-mapping editor, where one click turns them into a rule (:func:`add_rule`). Without the file
 the packaged ``defaults/xnat_rules.json`` applies: no projects and a classifier without rules.
@@ -409,16 +410,18 @@ def _parse(doc: Mapping[str, Any], source: str = "") -> XnatRules:
 
 
 # Loading
-#: Series descriptions each refresh met, per project (dataset data, beside the rules).
+#: Series descriptions each refresh met, per project (beside the rules).
 SERIES_NAME = "xnat_series.json"
 
 
 def dataset_file(root: str | Path | None = None, name: str = CONFIG_NAME) -> Path:
-    """Where the dataset at *root* (default: the current one) keeps *name* (``xnat_rules.json``)."""
+    """Where *name* (``xnat_rules.json``) is kept: ``<root>/catalog``, by default the imaging
+    index's (:mod:`nvitk.db.imaging_index`), which no analysis dataset owns."""
     if root is None:
-        from nvitk.db.repo import resolve_dataset_root
+        from nvitk.db.imaging_index import catalog_dir, index_repo
 
-        root = resolve_dataset_root()
+        index_repo()  # created, and the dataset's rules taken over, on first use
+        return catalog_dir() / name
     return Path(root).expanduser() / "catalog" / name
 
 
@@ -428,8 +431,8 @@ def _env_path() -> Path | None:
 
 
 def config_path(root: str | Path | None = None) -> Path | None:
-    """The ``xnat_rules.json`` in force: ``$NVITK_XNAT_RULES``, else the dataset's own copy; ``None``
-    when neither exists (the packaged default applies)."""
+    """The ``xnat_rules.json`` in force: ``$NVITK_XNAT_RULES``, else the imaging index's (or
+    *root*'s) copy; ``None`` when neither exists (the packaged default applies)."""
     env = _env_path()
     if env is not None and env.is_file():
         return env

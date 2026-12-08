@@ -38,11 +38,6 @@ from nvitk.core import config_paths
 SGE_JSON_NAME = "sge.json"
 
 
-def sge_json_path() -> Path | None:
-    """Locate ``sge.json``; see :func:`nvitk.core.config_paths.describe_search` for where."""
-    return config_paths.config_file(SGE_JSON_NAME)
-
-
 def load_sge_document() -> dict[str, Any]:
     """Parsed ``sge.json``, or an empty dict when it is absent or unreadable.
 

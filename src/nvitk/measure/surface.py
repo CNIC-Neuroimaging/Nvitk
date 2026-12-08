@@ -21,10 +21,10 @@ from typing import Any, Iterable
 import numpy as _host_np
 from scipy.spatial import cKDTree
 
-from nvitk.core.array import as_backend_array, to_numpy
+from nvitk.core.array import to_numpy
 from nvitk.core.backend import setup
 
-from ._common import bool_mask, ensure_same_shape, label_mask, resolve_spacing
+from ._common import ensure_same_shape, label_mask, resolve_spacing
 
 setup(globals())
 

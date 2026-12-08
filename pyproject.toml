@@ -217,6 +217,7 @@ nvitk-neurovasq-autoqc = "nvitk.pipes.neurovasq.stage9_autoqc:main"
 # `nvitk` is the main launcher; `nvitk-gui` stays as an alias for existing scripts and habits.
 nvitk = "nvitk.gui.main:main"
 nvitk-gui = "nvitk.gui.main:main"
+nvitk-statmodels = "nvitk.gui.panels.statmodels.cli:main"
 nvitk-statsmodels = "nvitk.gui.panels.statmodels.cli:main"
 
 # Napari manifest

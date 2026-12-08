@@ -125,13 +125,6 @@ METRICS: list[dict[str, Any]] = [
     },
 ]
 
-# Back-compat aliases used by the CLI script.
-_VESSEL_SPECS = VESSEL_SPECS
-_PITC_PWV_SPECS = PITC_PWV_SPECS
-_TERRITORY_COLORS = TERRITORY_COLORS
-_METRICS = METRICS
-
-
 def resolve_pipeline_id(pipeline_version: str) -> str:
     """Resolve a pipeline-version token (or a known neurovasq alias) to the canonical neurovasq pipeline id."""
     token = str(pipeline_version or "").strip()

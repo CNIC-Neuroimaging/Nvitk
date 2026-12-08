@@ -49,7 +49,6 @@ from nvitk.db.xnat_config import (
     resolve_xnat_connection,
 )
 
-from . import config as cfg
 
 log = Logger()
 

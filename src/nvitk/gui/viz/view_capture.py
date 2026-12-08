@@ -233,7 +233,7 @@ def resolve_gif_animation(
 
     raise ValueError(
         "GIF export needs a time-varying view: use a 4D image layer, run "
-        "'4D flow vectors', or set the time axis explicitly."
+        "'4D flow velocity vectors', or set the time axis explicitly."
     )
 
 

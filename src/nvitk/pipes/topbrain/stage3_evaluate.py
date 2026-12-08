@@ -42,7 +42,7 @@ import json
 import math
 from datetime import datetime
 from pathlib import Path
-from typing import Sequence, TextIO
+from typing import Any, Sequence, TextIO
 
 import click
 
@@ -499,7 +499,7 @@ def _worker_argv(
 ) -> list[str]:
     """Worker argv for stage 3, built against the container-side layout."""
     from nvitk.cluster.sge import python_module_argv
-    from nvitk.pipes.topbrain.util.paths import DATASET_IDS, DATASET_SUFFIXES, STAGE4_INFER_DIR
+    from nvitk.pipes.topbrain.util.paths import DATASET_IDS, DATASET_SUFFIXES
 
     inside = container_layout()
     dataset = f"Dataset{DATASET_IDS[label_set]:03d}_{DATASET_SUFFIXES[label_set]}"

@@ -25,12 +25,10 @@ class Module:
 
 MODULES: tuple[Module, ...] = (
     Module("data", "Data & QC", "database",
-           ("nvitk:data", "nvitk:qc", "nvitk:atlases", "nvitk:dataset_config",
-            "nvitk:dicom_browser"), "blue"),
+           ("nvitk:data", "nvitk:qc", "nvitk:atlases", "nvitk:dicom_browser"), "blue"),
     Module("tools", "Tools (imaging)", "tools", ("nvitk:tools",), "purple"),
     Module("labeling", "Labeling", "brush", ("nvitk:labeling", "nvitk:labels"), "green"),
     Module("mesh", "Mesh", "mesh", ("nvitk:mesh",), "orange"),
-    Module("analysis", "Analysis & statistics", "chart", ("nvitk:analysis", "nvitk:statmodels"), "red"),
     Module("export", "Export & record", "export", ("nvitk:export", "nvitk:pipeline"), "cyan"),
     Module("inspect", "Inspect (properties, DICOM, spectral)", "inspect",
            ("nvitk:image_properties", "nvitk:display", "nvitk:dicom_tags", "nvitk:spectral"), "olive"),

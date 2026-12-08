@@ -61,7 +61,6 @@ from typing import Any, Sequence, TextIO
 
 import click
 
-import nvitk
 from nvitk.core.logger import Logger
 from nvitk.normalization import CTA_WINDOW, MR_PERCENTILES
 from nvitk.pipes.topbrain import config as cfg

@@ -158,6 +158,27 @@ class StatmodelsShell(QMainWindow):
         self._tabs.setCornerWidget(add, Qt.TopRightCorner)
 
         self.setCentralWidget(self._tabs)
+        # The analysis dataset (setup, imports, tables): a part of its own, beside the sessions.
+        from .dataset_part import dataset_dock
+
+        self._dataset_dock = dataset_dock(self)
+        self.addDockWidget(Qt.LeftDockWidgetArea, self._dataset_dock)
+        dataset = QPushButton("Dataset")
+        dataset.setToolTip("The analysis dataset: setup, imports, XNAT subjects, tables and plots")
+        dataset.setFlat(True)
+        dataset.setCheckable(True)
+        dataset.setChecked(True)
+        dataset.setStyleSheet(
+            f"QPushButton {{ color: {COLOR_MUTED}; background: transparent; border: none;"
+            f" padding: 0px 8px; margin: 0px; font-size: {FONT_M}px; font-weight: bold; }}"
+            f"QPushButton:checked {{ color: {COLOR_TEXT}; }}"
+        )
+        dataset.ensurePolished()
+        metrics = dataset.fontMetrics()
+        dataset.setFixedSize(metrics.horizontalAdvance("Dataset") + 20, max(_BUTTON_PX, metrics.height() + 4))
+        dataset.toggled.connect(self._dataset_dock.setVisible)
+        self._dataset_dock.visibilityChanged.connect(dataset.setChecked)
+        self._tabs.setCornerWidget(dataset, Qt.TopLeftCorner)
         self._install_shortcuts()
         self.new_session()
         # The shell is a top-level window of its own: when the Napari window quits

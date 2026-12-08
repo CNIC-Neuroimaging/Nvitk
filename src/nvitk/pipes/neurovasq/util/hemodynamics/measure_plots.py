@@ -29,7 +29,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from nvitk.core.array import as_backend_array, to_numpy
+from nvitk.core.array import to_numpy
 from nvitk.core.logger import Logger
 from nvitk.io.imageio import imsave
 from nvitk.measure.hemodynamics import weighted_linear_fit

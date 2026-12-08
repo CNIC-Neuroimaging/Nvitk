@@ -456,7 +456,7 @@ def main(
         click.echo(f"  angio_magnitude={inputs.angio_path}")
         return
 
-    log.info(f"Loading phase volumes from:")
+    log.info("Loading phase volumes from:")
     log.info(f"  ap_phase={inputs.ap_phase_path}")
     log.info(f"  rl_phase={inputs.rl_phase_path}")
     log.info(f"  fh_phase={inputs.fh_phase_path}")

@@ -16,7 +16,7 @@ import csv
 import json
 import shlex
 from pathlib import Path
-from typing import Any, Literal, TextIO
+from typing import Any, TextIO
 
 import click
 import numpy as np

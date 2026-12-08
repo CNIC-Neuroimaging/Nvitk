@@ -18,6 +18,7 @@ scipy, moderngl and manim only. Every voxel is drawn at its own grid on the GPU 
 Render (manim environment)::
 
     QP_FAST=1 python scripts/anim/neurovasq_pipeline_manim.py -ql --fps 15
+    python scripts/anim/neurovasq_pipeline_manim.py -qh --fps 30 --paper --keyframes media/paper_keyframes
     python scripts/anim/neurovasq_pipeline_manim.py -qh --fps 30              # -> neurovasq_pipeline.mp4
     python scripts/anim/neurovasq_pipeline_manim.py -qh --fps 30 --no-text
 """
@@ -124,6 +125,12 @@ class NeuroVasQPipeline(GLScene):
         dist = extent / (2 * np.tan(np.radians(12))) * 1.05
         self.set_camera(target=centre, distance=dist * 1.35, phi=74, theta=96, fov=24, shift=SHIFT)
         self.orbit(ORBIT)
+        # figure stills (--keyframes): one fixed viewpoint, so the panels compare
+        PV = dict(target=centre, distance=dist * 1.3, phi=74, theta=96, shift=(0.0, 0.0))
+
+        def key(lab: np.ndarray) -> list[tuple[str, str]]:
+            return [(NEUROVASQ_NAMES[i], NEUROVASQ_COLORS[i]) for i in sorted(set(np.unique(lab)) - {0})
+                    if i in NEUROVASQ_NAMES]
 
         def fstyle(lab: np.ndarray, op: float = 1.0, table=NEUROVASQ_COLORS):
             return colors_of(lab, table), np.where(lab > 0, op, 0.0).astype("f4"), np.where(lab > 0, 1.0, 0.4)
@@ -160,6 +167,7 @@ class NeuroVasQPipeline(GLScene):
         self.swap(card, cap0)
         self.voxel_transition(tvox, colors_of(tlab), np.full(len(tvox), 1.0), run_time=T(2.0), delay=tw[:, 2],
                               lag=0.6)
+        self.keyframe("acquisitions", view=PV)
         self.hold(T(2.0))
 
         # ------------------------------------------------------------ 1 · stage 2 registration
@@ -181,6 +189,7 @@ class NeuroVasQPipeline(GLScene):
             tof_mip.model = M @ tof_base
 
         self.animate_gl(register, run_time=T(4.0), rate=lambda x: float(x * x * (3 - 2 * x)))
+        self.keyframe("registered", view=PV)
         self.hold(T(1.5))
 
         # ------------------------------------------------------------ 2 · stage 3: labels + centerlines
@@ -218,6 +227,9 @@ class NeuroVasQPipeline(GLScene):
             if len(pts):
                 tags.append(self.label_3d(NEUROVASQ_NAMES[vid], pts[len(pts) // 2], color="#4B3F72", font_size=14))
         self.play(*[FadeIn(t) for t in tags], run_time=T(0.6))
+        self.keyframe("centerlines", legend=key(e4d), view=PV,
+                      labels=[(NEUROVASQ_NAMES[v], fw[clm == v][int((clm == v).sum()) // 2], "#4B3F72")
+                              for v in (31, 32, 33, 34) if (clm == v).any()])
         self.hold(T(2.2))
         self.play(*[FadeOut(t) for t in tags], run_time=T(0.5))
 
@@ -239,6 +251,7 @@ class NeuroVasQPipeline(GLScene):
         tc, to, ts = fstyle(seg["thr"])
         self.voxel_transition(fvox, tc, to, ts, run_time=T(3.0), delay=dist_cl, lag=0.7,
                               hook=lambda f: beads.set(op=np.full(len(beads_w), 1.0 - 0.7 * f, "f4")))
+        self.keyframe("threshold", legend=key(seg["thr"]), view=PV)
         self.hold(T(1.4))
 
         # ------------------------------------------------------------ 6 · region growing
@@ -252,6 +265,7 @@ class NeuroVasQPipeline(GLScene):
         rc, ro, rs = fstyle(seg["rg"])
         self.voxel_transition(fvox, np.where(rg_new[:, None], rgb(ADDED), rc), ro, rs, run_time=T(1.6),
                               delay=fw[:, 2], lag=0.5)
+        self.keyframe("region_growing", legend=key(seg["rg"]) + [("grown", ADDED)], view=PV)
         self.voxel_transition(fvox, rc, ro, rs, run_time=T(1.0))
         prev = cap6
         if (seg["vsplit"] != seg["rg"]).any():
@@ -279,6 +293,7 @@ class NeuroVasQPipeline(GLScene):
         t_op = np.where(tree, 0.25, po)
         self.voxel_transition(fvox, t_rgb, t_op, np.where(tree, 0.85, ps), run_time=T(1.6), delay=-fw[:, 2],
                               lag=0.5)
+        self.keyframe("flood_tree", legend=key(seg["preflood"]) + [("vesselness tree", GHOST)], view=PV)
         self.hold(T(0.6))
         flc, flo, fls = fstyle(seg["flood"])
         claimed = (seg["flood"] > 0) & (seg["preflood"] == 0)
@@ -287,6 +302,7 @@ class NeuroVasQPipeline(GLScene):
         ordr = np.where(claimed & (order >= 0), order, np.where(claimed, order.max() + 1, -1.0))
         self.voxel_transition(fvox, w_rgb, w_op, np.where(claimed, 1.0, ps), run_time=T(6.0), delay=ordr, lag=0.9,
                               glow="#FFD25A", glow_strength=0.7)
+        self.keyframe("flood", legend=key(seg["flood"]), view=PV)
         leg2 = legend(sorted(set(np.unique(seg["final"])) - {0}))
         self.play(FadeOut(leg), FadeIn(leg2), run_time=T(0.6))
         self.hold(T(1.6))
@@ -302,10 +318,12 @@ class NeuroVasQPipeline(GLScene):
         if cut.any():
             self.voxel_transition(fvox, np.where(cut[:, None], rgb(CUT), flc), flo, np.where(cut, 1.5, fls),
                                   run_time=T(1.0))
+            self.keyframe("siphon_cut", legend=[("cut", CUT)], view=PV)
             self.hold(T(1.0))
         self.voxel_transition(fvox, fc, fo, fs, run_time=T(1.0),
                               hook=lambda f: beads.set(op=np.full(len(beads_w), 0.3 * (1 - f), "f4")))
         self.gl.remove(beads)
+        self.keyframe("final", legend=key(seg["final"]), view=PV)
         self.hold(T(1.2))
 
         # ------------------------------------------------------------ 9 · stage 5 LOCs
@@ -353,12 +371,17 @@ class NeuroVasQPipeline(GLScene):
                 q.opacity = float(np.clip((f - d0) / 0.4, 0, 1))
 
         self.animate_gl(planes_in, run_time=T(2.4))
+        loc_labels = [(meta["loc_names"][k].replace("_", " "), fa[:3, :3] @ row[1:4] + fa[:3, 3], "#9A4A12")
+                      for k, row in enumerate(locs)]
+        self.keyframe("locs", legend=key(seg["final"]), labels=loc_labels, view=PV)
+        self.poster()  # paper render opens on the 4D-flow segmentation with its measuring planes
         art = locs[:, 0] < 30
         c_art = fa[:3, :3] @ locs[art, 1:4].mean(0) + fa[:3, 3]
         self.orbit(ORBIT * 0.4)
         self.move_camera(run_time=T(2.0), target=c_art, distance=dist * 0.62, phi=58, shift=(0.0, 0.1),
                          extra=[FadeOut(leg2)])
         self.play(*[FadeIn(t) for t in ltags], run_time=T(0.8))
+        self.keyframe("locs_close", labels=loc_labels)
         self.hold(T(4.0))
 
         end = self.caption(f"{len(quads)} stations, ready to measure", [

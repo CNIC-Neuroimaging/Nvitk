@@ -31,7 +31,6 @@ from nvitk.pipes.neurovasq.labels import (
     NEUROVASQ_LPCA,
     NEUROVASQ_MCA_IDS,
     NEUROVASQ_ACA_IDS,
-    NEUROVASQ_PCA_IDS,
     NEUROVASQ_PCOMM_IDS,
     NEUROVASQ_RACA,
     NEUROVASQ_RICA,

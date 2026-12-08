@@ -121,7 +121,7 @@ def compute(root: Path) -> tuple[dict, dict]:
     set_global_backend("numpy")
     from nvitk.pipes.neurovasq.labels import NEUROVASQ_ARTERIAL_ID_TO_NAME, VENOUS_NAME_BY_LABEL
     from nvitk.pipes.neurovasq.stage4_4dflow_segmentation import load_stage3_eicab, load_stage3_venous_mask
-    from nvitk.pipes.neurovasq.util.segmentation import distal_vessel_tree as dvt
+    from nvitk.segmentation import blood_flood as dvt
     from nvitk.pipes.neurovasq.util.segmentation import vessel_cd_segmentation as vcs
     from nvitk.pipes.neurovasq.util.segmentation.flood_options import FLOOD_DEFAULTS
     from nvitk.registration.world import flirt_matrix_to_world

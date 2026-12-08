@@ -25,14 +25,11 @@ feed:
 
 from __future__ import annotations
 
-from numpy import dtype, ndarray
-from numpy._typing._shape import _AnyShape
 import os
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-import scipy.optimize
 
 from nvitk.core.array import as_backend_array, to_numpy
 from nvitk.core.backend import map_in_thread_pool
@@ -1133,7 +1130,6 @@ def _build_region_geometry(
         if p is not None
     ]
     pwv_meta_by_key: dict[tuple[str, int, float], int] = {}
-    pwv_dist = to_numpy(plot_data.get("pwv_distance_mm", [])).astype("float64").reshape(-1)
     pwv_w1 = to_numpy(plot_data.get("pwv_weight_area", [])).astype("float64").reshape(-1)
     pwv_w2 = to_numpy(plot_data.get("pwv_weight_quality", [])).astype("float64").reshape(-1)
     pwv_xcor = to_numpy(plot_data.get("pwv_xcor_time_s", [])).astype("float64").reshape(-1)

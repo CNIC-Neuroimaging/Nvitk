@@ -368,43 +368,6 @@ def layer_source_order(layer: Any, data: Any = None) -> Any:
     return arr.transpose(perm)
 
 
-def to_layer_order(layer: Any, data: Any) -> Any:
-    """Inverse of :func:`layer_source_order`: a file-ordered array in *layer*'s order."""
-    from nvitk.gui.core.orientation import _axes_string_from_layer, layer_is_reordered
-
-    if not layer_is_reordered(layer):
-        return data
-    display = (_axes_string_from_layer(layer) or "").upper()
-    source = (layer_source_axes(layer) or "").upper()
-    if len(source) != getattr(data, "ndim", -1):
-        return data
-    for ch in display:
-        if ch not in source:  # the slice axis a 2D file is shown with
-            data = data[..., None]
-            source += ch
-    if sorted(display) != sorted(source):
-        return data
-    perm = [source.index(ch) for ch in display]
-    return data.transpose(perm)
-
-
-def data_indices_to_world(points: np.ndarray, layer: Any) -> np.ndarray:
-    """Map voxel indices in layer data axis order to world coordinates."""
-    pts = to_numpy(points).astype(np.float64)
-    if pts.ndim == 1:
-        pts = pts.reshape(1, -1)
-    if pts.shape[1] < 3:
-        return pts
-    aff = layer_affine(layer)
-    if aff is None:
-        return pts[:, :3]
-    a = to_numpy(aff).astype(np.float64)
-    if a.shape != (4, 4):
-        return pts[:, :3]
-    homog = np.concatenate([pts[:, :3], np.ones((pts.shape[0], 1))], axis=1)
-    return (homog @ a.T)[:, :3]
-
-
 def spatial_vector_3d(vector: Any, event: Any | None = None) -> np.ndarray | None:
     """Map Napari ndim-D *vector* (e.g. view_direction) to 3 displayed spatial components."""
     if vector is None:
@@ -488,14 +451,6 @@ def world_to_data_coords(layer: Any, position: Any) -> np.ndarray | None:
         ],
         dtype=np.float64,
     )
-
-
-def world_to_data_indices(layer: Any, position: Any) -> np.ndarray | None:
-    """Map a Napari world click to rounded voxel indices on *layer*'s 3D grid."""
-    coords = world_to_data_coords(layer, position)
-    if coords is None:
-        return None
-    return np.round(coords).astype(np.float32)
 
 
 def find_spatial_reference_layer(viewer: Any, layer: Any) -> Any:

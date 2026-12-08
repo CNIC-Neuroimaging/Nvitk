@@ -186,6 +186,14 @@ _EICAB_CW: dict[str, Any] = {
     "SKELETON_MAX_STEPS": 300,
     "PRUNE_TERMINAL_SPURS": True,
     "PRUNE_SPUR_LENGTH_MM": 2.0,
+    # Branching angles (metrics.compute_branchpoint_metrics): skeleton branch points within
+    # max(BRANCH_ANGLE_JUNCTION_MM, local radius) of each other along the skeleton are one junction;
+    # each daughter's direction is the line fitted to its skeleton over BRANCH_ANGLE_WINDOW_MM beyond
+    # the junction zone; daughters that do not reach max(BRANCH_ANGLE_MIN_BRANCH_MM, 2 x the junction
+    # radius) beyond the zone are spurs and make no angle.
+    "BRANCH_ANGLE_JUNCTION_MM": 1.0,
+    "BRANCH_ANGLE_WINDOW_MM": 3.0,
+    "BRANCH_ANGLE_MIN_BRANCH_MM": 2.0,
 
     # Stenosis / enlargement detection (cow_morpho rules)
     "STENOSIS_THRESHOLD_PCT": 20.0,

@@ -7,7 +7,8 @@ with the imaging modalities it applies to, its domain (neuro, vascular, whole-bo
 and the suite that does the work (FSL, FreeSurfer, FastSurfer, ANTs, ANTsPyNet, VMTK,
 TotalSegmentator, eICAB, TopBrain...; ``nvitk`` for nvitk's own). The tool browser groups by
 section, filters by the tags, and badges the suite, so an FSL tool sits next to its nvitk
-equivalent instead of in an "FSL" drawer.
+equivalent instead of in an "FSL" drawer. The tools built for one study's pipeline (NeuroVasQ,
+PESA-H) share a project subsection (:data:`PROJECTS`) in each section they appear in.
 
 A tool may declare its own :class:`ToolMeta` (``GuiToolSpec.meta``); otherwise :data:`TABLE`
 places it, and :func:`meta_for` falls back to the old category for anything new and unplaced.
@@ -70,6 +71,15 @@ DOMAINS: dict[str, tuple[str, str]] = {
     "whole-body": ("Whole-body", "orange"),
 }
 SPECIES: dict[str, tuple[str, str]] = {"human": ("Human", "blue"), "mouse": ("Mouse", "brown")}
+
+#: Project groups: subsections holding the tools built for one study's pipeline. The browser lists
+#: them first in their section, in the project's accent, so a project's tools are found together.
+NEUROVASQ = "NeuroVasQ"
+PESA_H = "PESA-H"
+PROJECTS: dict[str, tuple[str, str]] = {
+    NEUROVASQ: ("NeuroVasQ: TOF morphometrics and 4D flow hemodynamics", "red"),
+    PESA_H: ("PESA-Health: whole-body CT-PET and Dixon fat", "orange"),
+}
 
 
 @dataclass(frozen=True)
@@ -136,7 +146,7 @@ TABLE: dict[str, ToolMeta] = {
     "seg_eicab_postprocess": T("segmentation", "Vessels", "mra", "vascular", suite="eICAB"),
     "seg_blood_flood": T("segmentation", "Vessels", "mra ct", "vascular"),
     "seg_totalsegmentator": T("segmentation", "Whole-body", "ct smri", "whole-body", suite="TotalSegmentator"),
-    "seg_pet_ureter": T("segmentation", "Whole-body", "pet", "whole-body"),
+    "seg_pet_ureter": T("segmentation", PESA_H, "pet", "whole-body"),
     "seg_region_grow": T("segmentation", "Interactive"),
     "seg_mouse_brain": T("segmentation", "Mouse", "smri", "neuro", "mouse", suite="ANTsPyNet"),
     # Masks & labels
@@ -254,12 +264,12 @@ TABLE: dict[str, ToolMeta] = {
     "integrated_intensity": T("measure", "Intensity"),
     "fsl_stats": T("measure", "Intensity", suite="FSL"),
     "fsl_meants": T("measure", "Intensity", "fmri", suite="FSL"),
-    "suv_stats": T("measure", "PET", "pet", "whole-body"),
-    "measure_generate_suv": T("measure", "PET", "pet", "whole-body"),
-    "neurovasq_locs": T("measure", "Hemodynamics", "4dflow", "vascular", suite="NeuroVasQ"),
-    "measure_loc_hemodynamics": T("measure", "Hemodynamics", "4dflow", "vascular", suite="NeuroVasQ"),
-    "measure_mask_hemodynamics": T("measure", "Hemodynamics", "4dflow", "vascular"),
-    "measure_morphometrics": T("measure", "Morphometry", "mra ct", "vascular"),
+    "suv_stats": T("measure", PESA_H, "pet", "whole-body"),
+    "measure_generate_suv": T("measure", PESA_H, "pet", "whole-body"),
+    "neurovasq_locs": T("measure", NEUROVASQ, "4dflow", "vascular"),
+    "measure_loc_hemodynamics": T("measure", NEUROVASQ, "4dflow", "vascular"),
+    "measure_mask_hemodynamics": T("measure", NEUROVASQ, "4dflow", "vascular"),
+    "measure_morphometrics": T("measure", NEUROVASQ, "mra ct", "vascular"),
     "intensity_similarity": T("measure", "Similarity"),
     "dice": T("measure", "Overlap & distance"),
     "volsim": T("measure", "Overlap & distance"),
@@ -274,20 +284,20 @@ TABLE: dict[str, ToolMeta] = {
     "viz_ortho_views": T("visualization", "Views"),
     "export_view_png": T("visualization", "Export"),
     "export_view_gif": T("visualization", "Export"),
-    "viz_vessel_cpr": T("visualization", "Vessels", "mra ct", "vascular"),
+    "viz_vessel_cpr": T("visualization", NEUROVASQ, "mra ct", "vascular"),
     "viz_cross_sections_generic": T("visualization", "Vessels"),
-    "viz_vessel_cross_sections": T("visualization", "Vessels", "4dflow mra", "vascular"),
-    "viz_vessel_hemo": T("visualization", "4D flow", "4dflow", "vascular", suite="NeuroVasQ"),
-    "viz_flowshow": T("visualization", "4D flow", "4dflow", "vascular"),
-    "viz_flow_traces": T("visualization", "4D flow", "4dflow", "vascular", suite="VMTK"),
-    "viz_tof_morphometrics": T("visualization", "Vessels", "mra", "vascular"),
-    "viz_pet_hotspots": T("visualization", "PET", "pet", "whole-body"),
+    "viz_vessel_cross_sections": T("visualization", NEUROVASQ, "4dflow mra", "vascular"),
+    "viz_vessel_hemo": T("visualization", NEUROVASQ, "4dflow", "vascular"),
+    "viz_flowshow": T("visualization", NEUROVASQ, "4dflow", "vascular"),
+    "viz_flow_traces": T("visualization", NEUROVASQ, "4dflow", "vascular", suite="VMTK"),
+    "viz_tof_morphometrics": T("visualization", NEUROVASQ, "mra", "vascular"),
+    "viz_pet_hotspots": T("visualization", PESA_H, "pet", "whole-body"),
     "viz_voxelwise_3d": T("visualization", "Neuro", "smri asl", "neuro"),
-    "viz_brain_vascular_map": T("visualization", "Neuro", "smri mra", "neuro"),
+    "viz_brain_vascular_map": T("visualization", NEUROVASQ, "smri mra", "neuro"),
     # Pipelines
-    "pipeline_pesa_health_ctpet": T("pipelines", "Whole-body", "ct pet", "whole-body"),
-    "pipeline_pesa_health_dixon": T("pipelines", "Whole-body", "dixon", "whole-body"),
-    "pipeline_neurovasq": T("pipelines", "Vascular", "4dflow mra", "vascular", suite="NeuroVasQ"),
+    "pipeline_pesa_health_ctpet": T("pipelines", PESA_H, "ct pet", "whole-body"),
+    "pipeline_pesa_health_dixon": T("pipelines", PESA_H, "dixon", "whole-body"),
+    "pipeline_neurovasq": T("pipelines", NEUROVASQ, "4dflow mra", "vascular"),
     "fsl_anat": T("pipelines", "Structural", "smri", "neuro", suite="FSL"),
     # Data
     "fastsurfer_load_subject": T("data", "Import", "smri", "neuro", suite="FastSurfer"),

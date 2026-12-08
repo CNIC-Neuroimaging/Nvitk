@@ -7,7 +7,6 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -659,7 +658,7 @@ def _run_gui_tool(
         _run_centerline_center(viewer, layer, label_ids, params)
         return None
 
-    if tool_id in {"viz_vessel_hemo", "viz_pitc", "viz_pwv"}:
+    if tool_id == "viz_vessel_hemo":
         _run_viz_vessel_hemo(viewer, layer, params)
         return None
 
@@ -687,10 +686,6 @@ def _run_gui_tool(
 
     if tool_id == "neurovasq_locs":
         _run_neurovasq_locs(viewer, layer, params)
-        return None
-
-    if tool_id.startswith("neurovasq_stage"):
-        _run_neurovasq_stage(tool_id, params)
         return None
 
     if tool_id == "measure_centerline_arc_length":
@@ -2475,8 +2470,6 @@ def _run_centerline_detect_junctions(
     notify(f"Marked {junctions.shape[0]} junction(s) on '{JUNCTION_POINTS_LAYER}'.")
 
 
-
-
 def _polyline_centerline_on(viewer: Any, params: dict[str, Any], grid_layer: Any, *,
                             label_volume: Any = None) -> Any:
     """The centerline image, on *grid_layer*'s grid, of the polyline layer picked as
@@ -2721,20 +2714,6 @@ def _run_neurovasq_locs(viewer: Any, layer: Any, params: dict[str, Any]) -> None
         f"Loaded {len(rows)} LOCs from {csv_path} "
         "(adjust size/symbol/color in the LOCs layer panel)."
     )
-
-
-def _run_neurovasq_stage(tool_id: str, params: dict[str, Any]) -> None:
-    """Run a single NeuroVasQ pipeline stage (identified by *tool_id*) as a subprocess, notifying on
-    success/failure."""
-    from nvitk.gui.pipeline.neurovasq_stages import build_neurovasq_stage_argv
-
-    argv = build_neurovasq_stage_argv(tool_id, params)
-    notify(f"Running: {' '.join(argv)}")
-    code = run_subprocess_logged(argv)
-    if code == 0:
-        notify(f"Stage finished: {tool_id}")
-    else:
-        notify(f"Stage failed (exit {code}): {tool_id}", error=True)
 
 
 def _run_measure_centerline_arc_length(
@@ -3721,11 +3700,6 @@ def _run_viz_vessel_hemo(viewer: Any, layer: Any, params: dict[str, Any]) -> Non
     notify("\n".join(lines))
 
 
-# Backwards-compatible aliases (QC loader / older call sites).
-_run_viz_pitc = _run_viz_vessel_hemo
-_run_viz_pwv = _run_viz_vessel_hemo
-
-
 def _run_viz_tof_morphometrics(viewer: Any, layer: Any, params: dict[str, Any]) -> None:
     """Load stage-7 morphometrics centerline VTPs for debugging."""
     from nvitk.gui.viz.morpho_viz import install_morphometrics_viz
@@ -3980,7 +3954,6 @@ def _run_viz_pet_hotspots(
     """Find SUV hotspots in the selected ROI of the reference PET layer and add them as a color-coded
     Points overlay."""
     from nvitk.gui.viz.layers import add_hotspot_points_layer, hotspot_points_from_volumes
-    from nvitk.viz.pet_hotspots import HotspotMode
 
     ref_name = str(params.get("reference_layer") or "").strip()
     ref_layer = _resolve_layer(viewer, ref_name)
@@ -4885,7 +4858,7 @@ def _run_mask_comparison(
     label wrong score 1.0.
     """
     from nvitk.measure.surface import surface_metrics
-    from nvitk.measure.voxel import label_ids_present, multilabel_metrics, voxel_metrics
+    from nvitk.measure.voxel import label_ids_present, voxel_metrics
 
     ref_name = str(params.get("reference_layer") or "").strip()
     ref_img, mask_img = _reference_and_mask_images(viewer, layer, ref_name, data)

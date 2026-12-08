@@ -23,7 +23,6 @@ from nvitk.pipes.neurovasq.labels import (
     NEUROVASQ_ACA_IDS,
     NEUROVASQ_ACOMM,
     NEUROVASQ_BASILAR,
-    NEUROVASQ_ICA_BASILAR_IDS,
     NEUROVASQ_LACA,
     NEUROVASQ_LICA,
     NEUROVASQ_MCA_IDS,
@@ -35,7 +34,6 @@ from nvitk.pipes.neurovasq.labels import (
     NAME_RTSV,
     NAME_SSSV,
     NAME_STRV,
-    neurovasq_vessel_name,
 )
 
 # Constants
@@ -91,22 +89,6 @@ class LocRecord:
 
 
 # Polyline utilities
-
-
-def split_into_parts(points: np.ndarray, n_parts: int) -> list[np.ndarray]:
-    """Split *points* (N,3) into up to *n_parts* contiguous, roughly equal-length chunks
-    by index (empty chunks dropped)."""
-    pts = to_numpy(points)
-    n = pts.shape[0]
-    if n == 0:
-        return []
-    parts: list[np.ndarray] = []
-    edges = np.linspace(0, n, int(n_parts) + 1, dtype=int)
-    for p in range(int(n_parts)):
-        seg = pts[edges[p] : edges[p + 1]]
-        if seg.shape[0] > 0:
-            parts.append(seg)
-    return parts
 
 
 def pick_equal_section_boundary_indices(n: int, n_sections: int) -> list[int]:
@@ -750,17 +732,6 @@ def pick_mid_loc_index(n: int, points: np.ndarray | None = None) -> int:
     return n // 2
 
 
-def pick_endpoint_indices(
-    n: int,
-    *,
-    inset_frac: float = 0.08,
-    min_inset_pts: int = 5,
-) -> tuple[int, int] | None:
-    """Legacy inset endpoints (superseded by :func:`pick_dual_loc_indices`)."""
-    del inset_frac, min_inset_pts
-    return pick_dual_loc_indices(n)
-
-
 def _vertex_in_mask(row: np.ndarray, mask: np.ndarray) -> bool:
     """True if the rounded voxel index of 3-vector *row* falls inside *mask*."""
     i, j, k = int(round(float(row[0]))), int(round(float(row[1]))), int(round(float(row[2])))
@@ -829,11 +800,6 @@ def local_direction_alignment(points: np.ndarray, idx: int, *, window: int = 5) 
     return d / (float(np.linalg.norm(d)) + 1e-12)
 
 
-def _z_std(points: np.ndarray) -> float:
-    """Standard deviation of the Z coordinate across *points*."""
-    return float(np.std(to_numpy(points)[:, 2]))
-
-
 # LocRecord construction + cross-section at station
 
 
@@ -900,35 +866,6 @@ def _cross_section_at(
         voxel_spacing=voxel_spacing,
         radius_vox=radius_vox,
     )
-
-
-def select_main_vessel_loc(
-    points: np.ndarray,
-    *,
-    vessel_id: int,
-    vessel_name: str,
-    mask: np.ndarray | None = None,
-    mag: np.ndarray | None = None,
-    cd: np.ndarray | None = None,
-    vel_mag: np.ndarray | None = None,
-    voxel_spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
-    radius_vox: float = 10.0,
-) -> LocRecord | None:
-    """Single midpoint LOC on a polyline (masked arc-length when *mask* is set)."""
-    pts = to_numpy(points)
-    if pts.shape[0] < 3:
-        return None
-    idx = pick_masked_midpoint(pts, mask)
-    xs = _cross_section_at(
-        pts,
-        idx,
-        mag=mag,
-        cd=cd,
-        vel_mag=vel_mag,
-        voxel_spacing=voxel_spacing,
-        radius_vox=radius_vox,
-    )
-    return _record_from_polyline(pts, idx, vessel_id=vessel_id, vessel_name=vessel_name, xs=xs)
 
 
 # Venous LOC heuristics (SSSV / STRV / LTSV / RTSV)

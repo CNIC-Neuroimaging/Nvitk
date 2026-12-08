@@ -356,21 +356,6 @@ def vascular_values_from_result(
     )
 
 
-def _term_parts(name: str) -> list[str]:
-    """Split a patsy/R interaction term into its factors (``a[T.x]:b[T.y]`` -> two parts)."""
-    return _model_values.term_parts(name)
-
-
-def _level_of(part: str, prefixes: Sequence[str]) -> str:
-    """The factor level a single (non-interaction) term names."""
-    return _model_values.level_of(part, prefixes)
-
-
-def _coefficient_series(result: Any) -> tuple[pd.Series, pd.Series | None]:
-    """``(params, pvalues)`` as pandas Series, whichever engine produced *result*."""
-    return _model_values.coefficient_series(result)
-
-
 def interaction_contrasts(
     result: Any, *, group_column: str = "territory", data: pd.DataFrame | None = None
 ) -> list[str]:

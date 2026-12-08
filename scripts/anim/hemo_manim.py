@@ -15,6 +15,7 @@ particles with their trails, 18 live cross-section maps.
 Render (manim environment)::
 
     HE_FAST=1 python scripts/anim/hemo_manim.py -ql --fps 15
+    python scripts/anim/hemo_manim.py -qh --fps 30 --paper --keyframes media/paper_keyframes
     python scripts/anim/hemo_manim.py -qh --fps 30              # -> flow_hemodynamics.mp4
     python scripts/anim/hemo_manim.py -qh --fps 30 --no-text
 """
@@ -36,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from anim_voxels import FONT, INK, INK_FAINT, INK_SOFT, hex_of, rgb, run_scene  # noqa: E402
 from gl_render import Arrows, Quad, Spheres, Voxels  # noqa: E402
 from gl_scene import GLScene, make_axes  # noqa: E402
-from vessel_palette import GHOST, NEUROVASQ_COLORS, colors_of, sequential, speed_ramp  # noqa: E402
+from vessel_palette import GHOST, NEUROVASQ_COLORS, NEUROVASQ_NAMES, colors_of, sequential, speed_ramp  # noqa: E402
 
 DATA_PATH = Path(os.environ.get("HE_STAGES", str(Path(__file__).with_name("hemo_stages.npz"))))
 FAST = os.environ.get("HE_FAST", "0") == "1"
@@ -81,6 +82,9 @@ class FlowHemodynamics(GLScene):
         dist = extent / (2 * np.tan(np.radians(12))) * 1.0
         self.set_camera(target=centre, distance=dist * 1.05, phi=72, theta=96, fov=24, shift=SHIFT)
         self.orbit(ORBIT)
+        # figure stills (--keyframes): fixed viewpoints, so the panels compare
+        PV = dict(target=centre, distance=dist * 1.1, phi=72, theta=96, shift=(0.0, 0.0))
+        speed_bar = {"stops": list(SPEED_STOPS), "label": "Speed (cm s⁻¹)", "lo": 0.0, "hi": V_MAX / 10.0}
 
         # ---- the cardiac clock (bottom right): the left ICA's flow through the cycle
         names = meta["loc_names"]
@@ -129,6 +133,19 @@ class FlowHemodynamics(GLScene):
                 clock_dot.move_to(clock_ax.c2p(ph, float(np.interp(ph * nt, np.arange(nt + 1), np.r_[q_ica, q_ica[0]]))))
 
         self.add_frame_hook(tick)
+        k_sys = int(np.argmax(q_ica))  # peak systole (the LICA's flow), for the stills
+
+        def freeze(k: int) -> None:
+            """The arrows and planes at cardiac frame *k* (a still; the next tick moves on)."""
+            if state["arrows"]:
+                v = vel[:, k]
+                s = np.linalg.norm(v, axis=1)
+                L = np.clip(s / V_MAX, 0.0, 1.0) * 3.4 + 0.25
+                arrows.set(vectors=v / np.maximum(s, 1e-6)[:, None] * L[:, None], rgb=speed_ramp(s / V_MAX))
+            for pl in state["planes"]:
+                pl.update(k, k, 0.0)
+            if state["clock"]:
+                clock_dot.move_to(clock_ax.c2p(k / nt, float(q_ica[k])))
 
         # ------------------------------------------------------------ 0 · title
         card = self.title_card("Blood flow in the brain: 4D-flow hemodynamics",
@@ -137,6 +154,8 @@ class FlowHemodynamics(GLScene):
         seg_rgb = colors_of(lab, NEUROVASQ_COLORS)
         self.voxel_transition(vox, seg_rgb, np.full(len(vox), 1.0), run_time=T(2.4), delay=world[:, 2], lag=0.6,
                               extra=[FadeIn(card)])
+        self.keyframe("segmentation", view=PV, legend=[(NEUROVASQ_NAMES[i], NEUROVASQ_COLORS[i])
+                                                       for i in sorted(set(np.unique(lab))) if i in NEUROVASQ_NAMES])
         self.hold(T(1.6))
 
         # ------------------------------------------------------------ 1 · velocity field
@@ -156,8 +175,13 @@ class FlowHemodynamics(GLScene):
             arrows.set(op=np.full(len(world), f, "f4"))
 
         self.animate_gl(show_arrows, run_time=T(1.6), extra=[FadeIn(bar), FadeIn(clock_all)])
+        freeze(k_sys)
+        self.poster()  # paper render opens on the velocity field at peak systole
         self.hold(T(4.0))
         self.move_camera(run_time=T(3.0), distance=dist * 0.55, target=centre + np.array([0.0, 0.0, -6.0]))
+        freeze(k_sys)
+        self.keyframe("velocity_systole", view=dict(PV, target=centre + np.array([0.0, 0.0, -6.0]), distance=dist * 0.55),
+                      data={"colorbar": speed_bar, "frame": k_sys, "nt": nt, "period_s": period})
         self.hold(T(3.0))
 
         # ------------------------------------------------------------ 2 · particles
@@ -206,6 +230,7 @@ class FlowHemodynamics(GLScene):
         self.animate_gl(to_particles, run_time=T(1.6))
         state["arrows"] = False
         self.hold(T(4.5))
+        self.keyframe("pathlines", view=dict(PV, distance=dist * 0.95), data={"colorbar": speed_bar})
         self.move_camera(run_time=T(3.0), distance=dist * 0.9, target=centre, phi=66)
         self.hold(T(3.5))
 
@@ -333,6 +358,11 @@ class FlowHemodynamics(GLScene):
         pi_txt.add_background_rectangle(color="#FFFFFF", opacity=0.9, buff=0.08)
         self.fixed(pi_txt)
         self.play(FadeIn(pi_txt), run_time=T(0.6))
+        freeze(k_sys)
+        self.keyframe("loc_plane", view=dict(target=c_loc, distance=dist * 0.2, phi=phi_l, theta=th_l, shift=(0.0, 0.0)),
+                      data={"colorbar": speed_bar, "vessel": names[k0], "q_ml_min": q_ica, "frames_x": frames_x,
+                            "q_mean_ml_min": q_mean * 60, "pi": pi, "ri": ri, "area_mm2": a_mm2,
+                            "v_mean_mm_s": v_mean})
         self.hold(T(4.0))
 
         # ------------------------------------------------------------ 4 · every LOC
@@ -386,6 +416,13 @@ class FlowHemodynamics(GLScene):
         chart.add_background_rectangle(color="#FFFFFF", opacity=0.9, buff=0.14)
         self.fixed(chart, keep=True)
         self.play(FadeIn(chart, shift=LEFT * 0.2), run_time=T(1.0))
+        freeze(k_sys)
+        self.keyframe("all_locs", view=PV,
+                      labels=[(names[k].replace("_", " "), to_world(locs[k, 1:4])[0], "#9A4A12") for k in range(len(locs))],
+                      data={"colorbar": speed_bar,
+                            "flow": [{"loc": names[k].replace("_", " "), "q_ml_min": float(qm[k]),
+                                      "color": NEUROVASQ_COLORS.get(int(locs[k, 0]), INK_SOFT)} for k in order],
+                            "inflow_ml_min": float(tot)})
         self.hold(T(4.5))
 
         # ------------------------------------------------------------ 5 · PITC
@@ -448,6 +485,11 @@ class FlowHemodynamics(GLScene):
         self.play(FadeOut(pbar), FadeIn(board2), run_time=T(0.6))
         self.play(FadeIn(sc, lag_ratio=0.002), run_time=T(1.6))
         self.play(Create(fit), FadeIn(ft), run_time=T(1.0))
+        self.keyframe("pitc", view=PV, data={
+            "colorbar": {"stops": list(PI_STOPS), "label": "Pulsatility index", "lo": 0.0, "hi": pimax},
+            "tree": rid.replace("_", " "), "distance_mm": st[mine, 5], "pi": pis[mine], "good": good[mine],
+            "slope_per_mm": reg["pitc_slope"], "intercept": reg["pitc_intercept"], "n": reg["pitc_n"],
+            "quality_thresh": thr})
         self.hold(T(3.6))
 
         # ------------------------------------------------------------ 6 · PWV
@@ -528,6 +570,10 @@ class FlowHemodynamics(GLScene):
         self.add(cursor)
         for _ in range(3):
             self.animate_gl(wave_pass, run_time=T(3.2))
+        self.keyframe("pwv", view=dict(PV, target=c_tree, distance=dist * 0.62), data={
+            "colorbar": {"stops": list(PI_STOPS), "label": "Pulsatility index", "lo": 0.0, "hi": pimax},
+            "tree": rid.replace("_", " "), "points": pp, "slope_s_per_mm": slope_x, "intercept_s": icpt_x,
+            "pwv_m_s": pwv_f, "quality_thresh": thr})
         self.hold(T(1.0))
         self.play(FadeOut(board3), FadeOut(grey), FadeOut(rings), FadeOut(blue), FadeOut(fit3), FadeOut(ft3),
                   run_time=T(0.6))

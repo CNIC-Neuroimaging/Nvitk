@@ -84,15 +84,6 @@ def _get_surface_origin(
     return tuple(bounds[2 * i] + (s / 2.0) for i, s in enumerate(spacing))
 
 
-def _get_surface_dimensions(
-    bounds: Tuple[float, ...],
-    spacing: Tuple[float, float, float],
-) -> Tuple[int, int, int]:
-    """Voxel-grid dimensions covering the mesh's bounding box at the given spacing."""
-    dims = [int((bounds[2 * i + 1] - bounds[2 * i]) // spacing[i]) for i in range(3)]
-    return tuple(dims)
-
-
 def _init_vtk_image(
     spacing: Tuple[float, float, float],
     dimensions: Tuple[int, int, int],
@@ -117,14 +108,6 @@ def _init_vtk_image(
         for i in range(scalars.GetNumberOfTuples()):
             scalars.SetTuple1(i, constant_value)
     return image
-
-
-def _matrix_to_rotation_and_spacing(m) -> Tuple[object, Tuple[float, float, float]]:
-    """Placeholder: returns an identity rotation and unit spacing (rotation extraction not yet implemented)."""
-    _require_vtk()
-    rot = vtk.vtkMatrix3x3()
-    rot.Identity()
-    return rot, (1.0, 1.0, 1.0)
 
 
 def _polydata_to_image_stencil(

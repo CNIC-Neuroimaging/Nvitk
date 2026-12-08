@@ -58,7 +58,6 @@ from nvitk.core.click_backend import backend_click_option, set_default_backend
 from nvitk.core.backend import (
     get_current_backend,
     setup,
-    to_cupy,
     to_numpy,
     using,
 )

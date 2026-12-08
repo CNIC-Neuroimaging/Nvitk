@@ -15,7 +15,6 @@ from nvitk.morphology.centerline import centerline_tangents
 from nvitk.transform.oblique import (
     ObliquePlaneCoords,
     oblique_plane_coords,
-    oblique_slice,
     oblique_slice_with_coords,
 )
 

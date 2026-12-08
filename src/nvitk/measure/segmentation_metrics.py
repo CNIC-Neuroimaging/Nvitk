@@ -39,7 +39,6 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
 import itertools
-import math
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt, label

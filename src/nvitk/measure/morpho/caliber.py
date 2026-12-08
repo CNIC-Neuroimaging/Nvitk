@@ -1063,18 +1063,6 @@ def mask_from_segments(n_points: int, segments: List[Tuple[int, int]]) -> np.nda
     return keep
 
 
-def filter_flag_by_min_length(
-    s: np.ndarray,
-    flag: np.ndarray,
-    min_segment_mm: float,
-    max_gap_mm: float = 0.0,
-) -> np.ndarray:
-    """Drop flagged runs shorter than *min_segment_mm* (single-threshold version of the hysteresis merge)."""
-    flag = np.asarray(flag, dtype=bool)
-    segments = flag_segments_from_min_length(s, flag, min_segment_mm, max_gap_mm=max_gap_mm)
-    return flag & mask_from_segments(len(flag), segments)
-
-
 def segment_detail_json(s: np.ndarray, percent_point: np.ndarray, segments_point_idx: List[Tuple[int, int]]) -> str:
     """JSON list of per-segment detail (index range, arc-length span, peak percent) for export columns."""
     s = np.asarray(s, dtype=float)

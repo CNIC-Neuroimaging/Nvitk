@@ -54,7 +54,7 @@ is open. Closed, it comes back (a pop-up again) with the next result or the *Res
 from __future__ import annotations
 
 import weakref
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping
 
 from qtpy.QtCore import QEvent, QObject, Qt, QTimer
 from qtpy.QtGui import QBrush, QColor, QIcon, QImage, QPixmap

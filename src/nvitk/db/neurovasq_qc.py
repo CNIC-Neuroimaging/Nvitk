@@ -10,7 +10,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Sequence
 
-import pandas as pd
 
 from nvitk.core.logger import Logger
 from nvitk.db.repo import DataRepo

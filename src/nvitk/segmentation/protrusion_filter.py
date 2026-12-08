@@ -43,7 +43,6 @@ def _footprint_ball(radius: int) -> np.ndarray:
 
         return ball(r)
     except Exception:  
-        size = 2 * r + 1
         zz, yy, xx = np.ogrid[-r : r + 1, -r : r + 1, -r : r + 1]
         return (zz * zz + yy * yy + xx * xx) <= (r * r)
 

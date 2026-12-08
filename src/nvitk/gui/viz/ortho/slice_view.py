@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 from qtpy.QtCore import (
+    QPoint,
     Qt,
     Signal,
 )
@@ -38,6 +39,8 @@ from nvitk.gui.viz.ortho.constants import (
 
 #: How close (canvas pixels) the cursor must be to an edge of the box to grab it.
 _BOX_GRAB_PX = 6.0
+#: A right press and release closer than this (Manhattan, canvas pixels) is a click: the menu.
+_MENU_CLICK_PX = 4.0
 from nvitk.gui.viz.ortho.geometry import AxisView
 from nvitk.gui.viz.ortho.render import (
     PaintRun,
@@ -115,6 +118,11 @@ class SliceView(QWidget):
         self._transforming = False
         self._transform_from: tuple[float, float] | None = None
         self._transform_hover = False
+        #: Right click: ``handler(global_pos)`` pops the view's menu up. A right press no tool
+        #: takes waits here ``(x, y, crosshair handle)`` until it is released (the menu) or
+        #: dragged (the crosshair follows, as a right-drag always did).
+        self.context_menu_handler: Any | None = None
+        self._menu_press: tuple[float, float, int | None] | None = None
         #: Points and meshes drawn over the slice (:mod:`~nvitk.gui.viz.ortho.shape_overlays`).
         self._overlays: list[Any] = []
         self._draw_cursor = False
@@ -742,6 +750,10 @@ class SliceView(QWidget):
             if self._edit(event, "press"):
                 self._editing = True
                 return True
+            if event.button() == Qt.RightButton and self.context_menu_handler is not None:
+                x, y = self._cursor_xy(event)
+                self._menu_press = (x, y, self._handle_at(event))
+                return True
             handle = self._handle_at(event)
             if handle is not None:
                 self._rotating = handle
@@ -755,6 +767,18 @@ class SliceView(QWidget):
             if self._box_grab is not None:
                 self._box_call("move", event)
                 return True
+            if self._menu_press is not None:
+                if not event.buttons() & Qt.RightButton:
+                    self._menu_press = None
+                else:
+                    x0, y0, handle = self._menu_press
+                    x, y = self._cursor_xy(event)
+                    if abs(x - x0) + abs(y - y0) < _MENU_CLICK_PX:
+                        return True
+                    # A right-drag after all: what the press would have done starts now.
+                    self._menu_press = None
+                    if handle is not None:
+                        self._rotating = handle
             if not event.buttons():
                 transform_hover = self.transform_handler is not None and self._transform_call("can", event)
                 if transform_hover != self._transform_hover:
@@ -790,7 +814,16 @@ class SliceView(QWidget):
                 return True
             self._emit_click(event)
             return True
+        if event.type() == QEvent.ContextMenu:
+            return True  # the menu opens on the release of a click (see the press)
         if event.type() == QEvent.MouseButtonRelease:
+            if self._menu_press is not None and event.button() == Qt.RightButton:
+                self._menu_press = None
+                handler = self.context_menu_handler
+                if handler is not None:
+                    x, y = self._cursor_xy(event)
+                    handler(self._canvas.mapToGlobal(QPoint(int(round(x)), int(round(y)))))
+                return True
             if self._transforming:
                 self._transforming = False
                 self._transform_call("release", event)

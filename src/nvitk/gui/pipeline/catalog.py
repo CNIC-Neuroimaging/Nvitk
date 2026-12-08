@@ -1,4 +1,4 @@
-"""Pipeline CLI entries for the nvitk GUI (from ``src/nvitk/pipes``)."""
+"""The pipeline CLIs the Tools panel runs (their stages and options: :mod:`nvitk.gui.pipeline.stages`)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class PipelineGuiSpec:
-    """GUI-facing metadata for one installed pipeline CLI command (id, label, command, description)."""
+    """Tool id, label, CLI command and description of one pipeline."""
 
     id: str
     label: str
@@ -17,21 +17,22 @@ class PipelineGuiSpec:
 
 PIPELINE_TOOLS: tuple[PipelineGuiSpec, ...] = (
     PipelineGuiSpec(
+        "pipeline_neurovasq",
+        "NeuroVasQ pipeline",
+        "nvitk-neurovasq",
+        "TOF morphometrics (eICAB, calibre, tortuosity, lesions) and 4D flow hemodynamics "
+        "(registration, lumen segmentation, flow, PI, RI, PWV) for a cohort.",
+    ),
+    PipelineGuiSpec(
         "pipeline_pesa_health_ctpet",
-        "PESA-Health CT-PET",
+        "PESA-H CT-PET pipeline",
         "nvitk-pesa-health-ctpet",
-        "CT-PET v5 segmentation, post-processing, and measurement.",
+        "Whole-body CT-PET: TotalSegmentator masks, PET-guided clean-up, volumes and SUVs.",
     ),
     PipelineGuiSpec(
         "pipeline_pesa_health_dixon",
-        "PESA-Health DIXON",
+        "PESA-H Dixon pipeline",
         "nvitk-pesa-health-dixon",
-        "Dixon v5 fat segmentation, post-processing, and measurement.",
-    ),
-    PipelineGuiSpec(
-        "pipeline_neurovasq",
-        "NeuroVasQ (4DFlows)",
-        "nvitk-neurovasq",
-        "XNAT/DICOM → centerlines → 4D flow segmentation.",
+        "Dixon fat: regional fat segmentation, clean-up, fat fraction and T2*.",
     ),
 )

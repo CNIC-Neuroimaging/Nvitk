@@ -53,7 +53,6 @@ from nvitk.core.logger import Logger
 from nvitk.segmentation.vessel_postprocess import (
     DEFAULT_CONNECTIVITY,
     _unwrap,
-    voxel_volume_mm3,
 )
 from nvitk.types import Image
 

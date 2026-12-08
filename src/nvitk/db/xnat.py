@@ -172,62 +172,6 @@ _BRAINVIEW_VARIANT_PREFIX_RE = re.compile(
 VWI_BB_VARIANT_PRIORITY: tuple[str, ...] = ("strong", "default", "weak")
 
 
-def parse_brainview_variant(
-    series_description: str | None,
-    quality: str | None = None,
-) -> str | None:
-    """Return ``strong`` / ``default`` / ``weak`` for BrainVIEW T1W, else None."""
-    description = (series_description or "").strip()
-    if not _BRAINVIEW_SERIES_RE.search(description):
-        return None
-    prefix = _BRAINVIEW_VARIANT_PREFIX_RE.match(description)
-    if prefix:
-        return prefix.group(1).lower()
-    q = (quality or "").strip().lower()
-    if q in VWI_BB_VARIANT_PRIORITY:
-        return q
-    return None
-
-
-def select_preferred_vwi_bb_scan(
-    candidates: list[dict[str, Any]],
-    *,
-    subject_label: str = "",
-) -> dict[str, Any] | None:
-    """Pick one VWI_BB scan: strong, then default, then weak."""
-    if not candidates:
-        return None
-    by_variant: dict[str, dict[str, Any]] = {}
-    for item in candidates:
-        variant = str(item.get("variant") or "").strip().lower()
-        if variant in VWI_BB_VARIANT_PRIORITY:
-            by_variant[variant] = item
-    for variant in VWI_BB_VARIANT_PRIORITY:
-        if variant not in by_variant:
-            continue
-        chosen = by_variant[variant]
-        if variant != "strong":
-            log.warning(
-                f"[{subject_label}] strong VWI_BB (BrainVIEW) missing; "
-                f"using {variant!r} instead."
-            )
-        return chosen
-    return None
-
-
-def infer_flow_orientation(description: str) -> str:
-    """Classify a 4D-flow scan's series *description* as ``AP``/``RL``/``FH`` orientation tokens, or
-    ``GENERIC`` if none match."""
-    desc = description.upper()
-    if any(token in desc for token in ("AP", "PA", "FA")):
-        return "AP"
-    if any(token in desc for token in ("RL", "LR", "RC", "CR")):
-        return "RL"
-    if any(token in desc for token in ("FH", "HF", "SI", "IS")):
-        return "FH"
-    return "GENERIC"
-
-
 def classify_scan(series_description: str | None, quality: str | None = None) -> dict[str, Any] | None:
     """Classify a scan by its *series_description* (and optional QC *quality*) into a
     ``{modality, orientation, sequence, ...}`` dict, with the default classifier of the XNAT rules in
@@ -960,10 +904,10 @@ def sync_xnat_project(
 
     from nvitk.db.config.xnat_rules import ensure_project, record_series, series_seen
 
-    # A project refreshed for the first time joins the dataset's XNAT rules (default rule set,
+    # A project refreshed for the first time joins the imaging index's XNAT rules (default rule set,
     # cohort named like the project); its series descriptions are recorded below, so the ones no
     # rule maps yet can be mapped from the GUI before the next refresh.
-    ensure_project(config.project, root=repo.root)
+    ensure_project(config.project)
     series_counts: Counter[str] = Counter()
 
     subject_labels = resolve_subject_labels(
@@ -1235,8 +1179,8 @@ def sync_xnat_project(
         )
 
     if series_counts:
-        record_series(config.project, series_counts, root=repo.root, merge=bool(subject_labels))
-        unmapped = [r for r in series_seen(config.project, root=repo.root) if not r["sequence"]]
+        record_series(config.project, series_counts, merge=bool(subject_labels))
+        unmapped = [r for r in series_seen(config.project) if not r["sequence"]]
         frames["unmapped series"] = pd.DataFrame(unmapped, columns=["project_id", "series_description", "count", "sequence"])
 
     if build_sqlite_index:
@@ -1245,7 +1189,12 @@ def sync_xnat_project(
 
 
 @_click_command()
-@_click_option("--dataset-root", type=click.Path(path_type=Path) if click is not None else None, default=Path("dataset"), show_default=True, help="Dataset root to update.")
+@_click_option(
+    "--dataset-root",
+    type=click.Path(path_type=Path) if click is not None else None,
+    default=None,
+    help="Index the project into this dataset instead of the imaging index the GUI's Data tab reads.",
+)
 @_click_option(
     "--config",
     "config_path",
@@ -1323,7 +1272,12 @@ def main(
         password=password,
         netrc_file=str(netrc_file) if netrc_file else None,
     )
-    repo = DataRepo(dataset_root, auto_scaffold=True)
+    if dataset_root is None:
+        from nvitk.db.imaging_index import index_repo
+
+        repo = index_repo()
+    else:
+        repo = DataRepo(dataset_root, auto_scaffold=True)
     frames = sync_xnat_project(
         repo,
         conn,

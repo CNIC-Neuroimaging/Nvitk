@@ -38,7 +38,6 @@ from nvitk.gui.labels.visibility import (
     ensure_labels_layer,
     get_label_color,
     is_label_like_layer,
-    label_source_data,
     layer_in_viewer,
     restore_label_visibility,
     apply_label_visibility,

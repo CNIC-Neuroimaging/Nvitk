@@ -46,7 +46,6 @@ from nvitk.gui.core.flow_layout import FlowRow
 from .constants import AXIS_SLIDER_MARGIN, AXIS_SLIDER_STEPS
 from .theme import COLOR_ERROR, muted_label_style, whiten_figure
 from nvitk.gui.core.design import clear_layout
-from nvitk.gui.core.flow_layout import FlowRow
 
 log = Logger()
 

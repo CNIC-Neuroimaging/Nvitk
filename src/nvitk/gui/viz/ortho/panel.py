@@ -3,8 +3,9 @@ step, and docks itself on the Napari window."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
-from typing import Any, Sequence
+from typing import Any, Iterator, Sequence
 
 import numpy as np
 from qtpy.QtCore import (
@@ -405,6 +406,10 @@ class OrthoViewerPanel(QWidget):
         # While the Labeling tab's Pan key is held, a left-drag pans the views too.
         for view in self._slice_views:
             view.pan_check = self._pan_key_held
+        # A right click (not a drag) on a view: its export menu (PNG, GIF of the time points).
+        for cell, view in enumerate(self._slice_views):
+            view.context_menu_handler = functools.partial(self._open_view_menu, cell)
+        self._view_menu: Any | None = None
         # Axial | coronal over sagittal | the 3D card, with draggable dividers;
         # the sizes are remembered between sessions.
         axial, coronal, sagittal = self._slice_views
@@ -2335,6 +2340,46 @@ class OrthoViewerPanel(QWidget):
     def position(self) -> tuple[int, int, int]:
         """Current crosshair, as voxel indices in array-axis order."""
         return tuple(int(v) for v in self._position)
+
+    # view export (right-click menu, :mod:`nvitk.gui.viz.view_export`)
+
+    def time_point(self) -> int:
+        """The time point the views show (0 when nothing drawn is 3D+t)."""
+        return int(self._time)
+
+    def time_count(self) -> int:
+        """How many time points the drawn layers have (1: none plays)."""
+        return int(self._n_time)
+
+    def play_fps(self) -> int:
+        """The cine's frame rate."""
+        return int(self._play_fps.value())
+
+    def show_time_point(self, t: int) -> None:
+        """Show time point *t* in the views now, leaving Napari's own time slider alone."""
+        self._set_time(int(t), sync_viewer=False)
+
+    @contextlib.contextmanager
+    def cine_paused(self) -> Iterator[None]:
+        """Hold the cine still (if it plays) while frames are captured."""
+        self._play_timer.stop()
+        try:
+            yield
+        finally:
+            if self._play_btn.isChecked() and self._n_time > 1:
+                self._play_timer.start(int(1000 / max(int(self._play_fps.value()), 1)))
+
+    def drawing_tool_active(self) -> bool:
+        """True while a click in the views belongs to a labeling tool (the menu stays shut)."""
+        try:
+            return self._label_editor.tool() is not None
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _open_view_menu(self, index: int, global_pos: Any) -> None:
+        from nvitk.gui.viz.view_export import show_slice_view_menu
+
+        self._view_menu = show_slice_view_menu(self, int(index), global_pos)
 
 
 def open_ortho_views(viewer: Any, layer: Any | None = None) -> OrthoViewerPanel:

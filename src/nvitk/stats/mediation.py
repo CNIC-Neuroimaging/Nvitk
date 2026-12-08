@@ -1028,57 +1028,6 @@ def plot_partial_paths_mediation(
     return fig
 
 
-# Backwards compatibility
-def bootstrap_mediation_by_subject(
-    df,
-    formula_m,
-    formula_y,
-    model_cols,
-    n_boot=500,
-    seed=42,
-):
-    """
-    Mediation bootstrap (a*b) resampling at the subject level.
-
-    Deprecated
-    ----------
-    Kept for the ``nvitk.stats.mediation`` catalog entry and existing notebooks. It hardcodes
-    ``x="pi"``, ``m="pp"`` and ``groups="territory"``; prefer
-    :func:`bootstrap_mediation_mixedlm_by_subject`, which takes them as arguments.
-
-    Returns:
-        dict with:
-            - indirect_dist (np.array)
-            - ci_low, ci_high
-            - mean
-            - p_value (two-sided bootstrap)
-    """
-    log.warning(
-        "bootstrap_mediation_by_subject is deprecated; use bootstrap_mediation_mixedlm_by_subject."
-    )
-    result = bootstrap_mediation_mixedlm_by_subject(
-        df,
-        formula_m=formula_m,
-        formula_y=formula_y,
-        x="pi",
-        m="pp",
-        y=str(formula_y).split("~", 1)[0].strip(),
-        group_col="territory",
-        subject_col="subject_uid",
-        required_columns=list(model_cols or []),
-        n_boot=n_boot,
-        seed=seed,
-    )
-    indirect = result["dist"]["indirect"]
-    summary = result["bootstrap"]["indirect"]
-    return {
-        "indirect_dist": indirect,
-        "ci_low": summary["ci_low"],
-        "ci_high": summary["ci_high"],
-        "mean": summary["mean"],
-        "p_value": summary["p_value"],
-    }
-
 
 __all__ = [
     "ENGINE_LABELS",
@@ -1086,7 +1035,6 @@ __all__ = [
     "POOLED_OLS_NOTE",
     "RESULT_COLUMNS",
     "MediationSpec",
-    "bootstrap_mediation_by_subject",
     "bootstrap_mediation_mixedlm_by_subject",
     "mediation_boot_to_stats_df",
     "mediation_result_frame",

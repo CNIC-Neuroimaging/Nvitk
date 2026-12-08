@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 from nvitk.core.logger import Logger
 from nvitk.pipes.topbrain.util.paths import DATASET_IDS, STAGE2_TRAIN_DIR

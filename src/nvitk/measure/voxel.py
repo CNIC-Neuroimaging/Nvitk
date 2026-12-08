@@ -17,7 +17,7 @@ from typing import Any, Iterable
 from nvitk.core.array import to_numpy
 from nvitk.core.backend import setup
 
-from ._common import backend_array, bool_mask, ensure_same_shape, label_mask
+from ._common import backend_array, ensure_same_shape, label_mask
 
 setup(globals())
 

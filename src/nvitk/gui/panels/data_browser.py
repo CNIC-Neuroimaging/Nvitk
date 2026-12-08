@@ -1,11 +1,15 @@
-"""Browse and load imaging data from XNAT or local pipeline directories."""
+"""Browse and load imaging data from XNAT or local pipeline directories.
+
+The XNAT subjects and scans come from the imaging index (:mod:`nvitk.db.imaging_index`), which the
+XNAT setup section fills; no analysis dataset is involved.
+"""
 
 from __future__ import annotations
 
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from qtpy.QtCore import Qt, Signal
 from qtpy.QtWidgets import (
@@ -28,7 +32,7 @@ from qtpy.QtWidgets import (
 )
 
 from nvitk.core.logger import Logger
-from nvitk.db.repo import DataRepo, _default_dataset_root, get_repo_from_settings
+from nvitk.db.imaging_index import index_repo
 from nvitk.db.pipeline_assets import pipeline_filter_slots
 from nvitk.db.xnat import (
     asset_slot_display_label,
@@ -165,15 +169,10 @@ def _looks_like_dicom(path: Path) -> bool:
         return False
 
 
-def _resolve_repo() -> tuple[DataRepo, Path]:
-    """Open the dataset repo from settings, falling back to an auto-scaffolded default repo on
-    failure; returns ``(repo, root)``."""
-    try:
-        repo = get_repo_from_settings()
-        return repo, Path(repo.root)
-    except Exception:
-        root = _default_dataset_root()
-        return DataRepo(root, auto_scaffold=True), root
+def _resolve_repo() -> tuple[Any, Path]:
+    """The imaging index and its root."""
+    repo = index_repo()
+    return repo, Path(repo.root)
 
 
 class _XnatDownloadWorker(ThreadWorker):
@@ -346,7 +345,7 @@ class DataBrowserPanel(QWidget):
         self._source_combo.addItem("Local pipeline", SOURCE_LOCAL)
         self._source_combo.setVisible(False)
         self._source_switch = SegmentedButtons(
-            [(SOURCE_XNAT, "XNAT", "server", "Subjects and scans indexed in the dataset catalog, downloaded from XNAT"),
+            [(SOURCE_XNAT, "XNAT", "server", "Subjects and scans of the indexed XNAT projects, downloaded from XNAT"),
              (SOURCE_LOCAL, "Local pipeline", "folder", "Pipeline folders on disk (DICOM, NIfTI, results)")],
             current=SOURCE_XNAT,
         )
@@ -387,19 +386,12 @@ class DataBrowserPanel(QWidget):
         layout = QVBoxLayout()
         layout.setContentsMargins(design.SPACE_TIGHT, design.SPACE_TIGHT, design.SPACE_TIGHT, design.SPACE_TIGHT)
         layout.setSpacing(design.SPACE_TIGHT)
-        # Top bar: where the data comes from, and the dataset it is indexed in (switchable for
-        # the whole GUI: Analysis, Statmodels and QC follow).
-        from nvitk.gui.core.dataset_root import DatasetRootButton, dataset_bus
-
         source_head = QHBoxLayout()
         source_head.setSpacing(design.SPACE_TIGHT)
         source_head.addWidget(self._source_switch)
         source_head.addStretch(1)
-        self._dataset_button = DatasetRootButton()
-        source_head.addWidget(self._dataset_button)
         layout.addLayout(source_head)
         layout.addWidget(self._source_combo)
-        dataset_bus().changed.connect(self._on_dataset_changed)
         layout.addWidget(self._stack)
         layout.addWidget(self._xnat_scan_filter_group)
         # Subjects above their scans, on a splitter: both lists get the panel's height and the
@@ -567,9 +559,18 @@ class DataBrowserPanel(QWidget):
         download.add(self._dicom_to_browser)
         download.add(hint_label("Pipeline results (eICAB, NeuroVasQ, 4D flow) always open as NIfTI."))
 
+        from nvitk.gui.panels.xnat_setup import XnatSetupPanel
+
+        setup = Section("XNAT setup", icon_name="settings", hue="grey", expanded=False, pref_key="data.xnat_setup")
+        setup.setToolTip("Server, projects to index, scan mapping")
+        self._xnat_setup = XnatSetupPanel()
+        self._xnat_setup.indexed.connect(self._on_project_indexed)
+        setup.add(self._xnat_setup)
+
         lay = QVBoxLayout()
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(design.SPACE_TIGHT)
+        lay.addWidget(setup)
         lay.addWidget(source)
         lay.addWidget(download)
         page.setLayout(lay)
@@ -744,14 +745,12 @@ class DataBrowserPanel(QWidget):
         self._app_state["xnat_temp_dirs"] = []
         self._temp_session_root = None
 
-    def _on_dataset_changed(self, _root: str) -> None:
-        """The working dataset changed: re-open it and reload the subject list."""
-        try:
-            self._repo, self._repo_root = _resolve_repo()
-        except Exception as exc:  # noqa: BLE001
-            self._status.setText(f"Could not open the dataset: {exc}")
-            return
-        self._on_source_changed()
+    def _on_project_indexed(self, project: str) -> None:
+        """A project was (re)indexed: list it and reload its subjects."""
+        if self._project_combo.findData(project) < 0:
+            self._project_combo.addItem(get_xnat_project(project).display_name, project)
+        self._project_combo.setCurrentIndex(self._project_combo.findData(project))
+        self._reload_xnat_catalog()
 
     def _is_xnat(self) -> bool:
         """True if the currently selected data source is XNAT (vs. a local pipeline preset)."""
@@ -764,10 +763,8 @@ class DataBrowserPanel(QWidget):
         self._stack.setCurrentIndex(SOURCE_XNAT if is_xnat else SOURCE_LOCAL)
         self._xnat_scan_filter_group.setVisible(is_xnat)
         if is_xnat:
-            self._header_label.setText(
-                f"Subjects and scans indexed in the dataset {Path(str(self._repo_root)).name}; "
-                "check the ones to download.")
-            self._header_label.setToolTip(f"Dataset catalog: {self._repo_root}")
+            self._header_label.setText("Subjects and scans of the indexed project; check the ones to download.")
+            self._header_label.setToolTip(f"Imaging index: {self._repo_root}")
             self._resource_label.setText("Scans & pipeline results")
             self._reload_xnat_catalog()
         else:
@@ -922,7 +919,7 @@ class DataBrowserPanel(QWidget):
         return str(self._project_combo.currentData() or "")
 
     def _reload_xnat_catalog(self) -> None:
-        """Reload the subject list and per-subject asset-slot map from the dataset catalog for the
+        """Reload the subject list and per-subject asset-slot map from the imaging index for the
         currently selected XNAT project, and rebuild the scan-filter checkboxes."""
         if not self._is_xnat():
             return
@@ -1403,7 +1400,3 @@ class DataBrowserPanel(QWidget):
         """Re-enable the action button and drop the finished worker reference."""
         self._action_btn.setEnabled(True)
         self._worker = None
-
-
-# Backward-compatible alias
-XnatDownloadPanel = DataBrowserPanel

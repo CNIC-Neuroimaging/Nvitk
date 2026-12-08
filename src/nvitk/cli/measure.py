@@ -7,7 +7,7 @@ from pathlib import Path
 
 import click
 
-from nvitk.cli._common import backend_option, io_options, mask_option, submit_options
+from nvitk.cli._common import backend_option, io_options, mask_option
 from nvitk.core.logger import Logger
 from nvitk.io import imread
 from nvitk.measure import dice, surface_metrics, suv_stats, volume_cc, volume_mm3

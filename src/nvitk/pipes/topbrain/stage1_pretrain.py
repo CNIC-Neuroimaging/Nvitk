@@ -55,7 +55,6 @@ from nvitk.pipes.topbrain.util import losses as loss_util
 from nvitk.pipes.topbrain.util import tensorboard as tb
 from nvitk.pipes.topbrain.util.nnssl_env import apply_nnssl_env
 from nvitk.pipes.topbrain.util.paths import (
-    CORPUS_DATASET_ID,
     corpus_dataset_id,
     corpus_dataset_name_for,
     STAGE1_PRETRAIN_DIR,

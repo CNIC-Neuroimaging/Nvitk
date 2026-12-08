@@ -24,18 +24,21 @@ nvitk-config show        # resolved values, and the file each came from
 
 ## What a dataset keeps for itself
 
-Two more files describe a *dataset* rather than a machine, so they live in the dataset's
-`catalog/` folder (next to its `import_recipes/`) instead of here. Nobody writes them by hand and
-neither has to exist when a dataset is created: the GUI's **Dataset & XNAT setup** grows them.
+`catalog/dataset.json` describes a *dataset* rather than a machine, so it lives in the dataset's
+`catalog/` folder (next to its `import_recipes/`) instead of here; the **Dataset** part of
+`nvitk-statmodels` grows it. The XNAT setup is not a dataset's: `catalog/xnat_rules.json` lives in
+the **imaging index** (`$NVITK_IMAGING_INDEX`, default `~/.local/share/nvitk/imaging_index`,
+`nvitk.db.imaging_index`), which the image GUI's *Data ▸ XNAT setup* grows together with the
+indexed projects' subjects, sessions and scans. Nobody writes either file by hand.
 
 | File | Grown by |
 |---|---|
 | `catalog/dataset.json` | Every spreadsheet import: the column names that held the subject / visit / session / date and, in long sheets, each row's variable name (`measurement`); image sheets in long form also the region / territory, its label, its side (laterality), its variant (smoothing kernel) and the frame, the registry's identifier columns, the default visit, and one `sources` entry per imported file with its recipe (so **Re-import…** can bring a newer delivery in the same way). |
-| `catalog/xnat_rules.json` | Every XNAT refresh (a new project is added with its visit, cohort and rule set) and the scan-mapping editor (rules made from the series descriptions a refresh met; those are kept in `catalog/xnat_series.json`). |
+| `catalog/xnat_rules.json` (imaging index) | Every XNAT indexing (a new project is added with its visit, cohort and rule set) and the scan-mapping editor (rules made from the series descriptions a refresh met; those are kept in `catalog/xnat_series.json`). |
 
 Without them nvitk uses packaged defaults: generic identifier column names, and no projects or
 rules. `$NVITK_DATASET_CONFIG` / `$NVITK_XNAT_RULES` name other files outright;
-`nvitk-config validate` checks the working dataset's copies.
+`nvitk-config validate` checks them.
 
 ## Where they are looked for
 

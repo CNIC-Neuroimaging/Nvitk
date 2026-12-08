@@ -14,7 +14,7 @@ from .anatomy import make_tree_region_id, tree_region_metadata
 from .centerlines import centerline_points_from_result
 from nvitk.measure import morphometrics_config as _cfg
 from .geometry import arc_length
-from .io_utils import safe_filename, safe_sheet_name
+from .io_utils import safe_sheet_name
 from .models import SkeletonTree, VesselInfo
 from .skeleton import bfs_path_indices, dijkstra_dist_from_root
 from .export_utils.summaries import build_tree_region_points_dataframe, tree_region_summary_from_points
@@ -213,7 +213,6 @@ def split_bifurcating_tree_centerlines(
         )
         return [], {}, []
 
-    base_tree_name = safe_filename(f"{label}_{vessel_info.name}_comp{component_id:02d}")
     base_id = make_tree_region_id(label, vessel_info.name, component_id, "trunk")
     arm1_id = make_tree_region_id(label, vessel_info.name, component_id, "branch01")
     arm2_id = make_tree_region_id(label, vessel_info.name, component_id, "branch02")
@@ -245,7 +244,6 @@ def split_bifurcating_tree_centerlines(
         if arm1_short ^ arm2_short:
             keep_region = "arm2" if arm1_short else "arm1"
             keep_role = "branch02" if arm1_short else "branch01"
-            discarded_role = "branch01" if arm1_short else "branch02"
             keep_id = make_tree_region_id(label, vessel_info.name, component_id, f"trunk_plus_{keep_role}")
             if arm1_short:
                 fused_points = np.vstack([base_points, arm2_points[1:]])

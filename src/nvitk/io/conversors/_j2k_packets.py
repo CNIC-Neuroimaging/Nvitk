@@ -14,7 +14,6 @@ end of the tile-part.
 Do not use in practice! The output volumes will produce visually plausible images, but not real!
 --------------------------------------------------------------------------------------------
 """
-import struct
 
 def cdiv(a, b): return -((-a) // b)
 

@@ -65,7 +65,7 @@ commands backing the entry points in the table below.
 | `nvitk-xnat-pipeline-sync` | XNAT pipeline-resource sync |
 | **GUI** — see {doc}`../gui/index` and {doc}`../stats-gui/index` | |
 | `nvitk-gui` | Napari workbench |
-| `nvitk-statsmodels` | Statistical modeling workbench |
+| `nvitk-statmodels` | Data and analysis application: dataset setup, tables and plots, statistical models (alias `nvitk-statsmodels`) |
 | **General** | |
 | `pyhelp` | This catalog, interactively |
 

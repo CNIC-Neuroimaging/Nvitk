@@ -27,14 +27,14 @@ def _revise_sync_js(*, dom: str, ctx_json: str, include_reviewer_setup: bool) ->
     ``/review/sync-db``, optionally also fetching/tracking the reviewer name field."""
     reviewer_setup = ""
     if include_reviewer_setup:
-        reviewer_setup = f"""
-  window.qcReviewCtx = window.qcReviewCtx || {{}};
+        reviewer_setup = """
+  window.qcReviewCtx = window.qcReviewCtx || {};
   window.qcReviewCtx[ctx.pipeline] = ctx;
   window.qcGetReviewer = () => reviewerInput.value || '';
-  fetch('/review/state?' + new URLSearchParams({{batch: ctx.batch, subject: ctx.subject, pipeline: ctx.pipeline}}))
-    .then(r => r.ok ? r.json() : {{}})
-    .then(st => {{ if (st.reviewer) reviewerInput.value = st.reviewer; }})
-    .catch(() => {{}});"""
+  fetch('/review/state?' + new URLSearchParams({batch: ctx.batch, subject: ctx.subject, pipeline: ctx.pipeline}))
+    .then(r => r.ok ? r.json() : {})
+    .then(st => { if (st.reviewer) reviewerInput.value = st.reviewer; })
+    .catch(() => {});"""
     get_reviewer = (
         "reviewerInput.value || ''"
         if include_reviewer_setup

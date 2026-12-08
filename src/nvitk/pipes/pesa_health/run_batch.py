@@ -53,15 +53,11 @@ from nvitk.core.click_backend import backend_click_option
 from nvitk.core.logger import Logger
 from nvitk.pipes.pesa_health.common.paths import (
     CLUSTER_HOST_ALIASES,
-    DEFAULT_DICOM_ROOT,
-    DEFAULT_NIFTI_ROOT,
     DEFAULT_NVITK_SRC_DIR,
-    DEFAULT_RESULTS_ROOT,
     BatchLayout,
     cluster_sge_scripts_dir,
     default_submit_script_basename,
     group_subjects_by_batch,
-    layout,
     layout_cluster,
     layout_local,
     parse_subjects,

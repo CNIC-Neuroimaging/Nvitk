@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import Any
 
 from qtpy.QtCore import QMargins, QPoint, QRect, QSize, Qt
-from qtpy.QtWidgets import QLayout, QSizePolicy, QStyle, QWidget
+from qtpy.QtWidgets import QLayout, QStyle, QWidget
 from nvitk.gui.core.design import SPACE, SPACE_TIGHT
 
 

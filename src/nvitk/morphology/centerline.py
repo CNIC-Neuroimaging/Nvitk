@@ -12,7 +12,7 @@ converting to NumPy via :func:`nvitk.core.array.to_numpy`.
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Any, Sequence
 
 from nvitk.core.array import as_backend_array, to_numpy
 from nvitk.core.backend import setup

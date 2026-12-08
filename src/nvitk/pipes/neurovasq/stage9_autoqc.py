@@ -44,7 +44,7 @@ from __future__ import annotations
 # Dependencies
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Sequence
 
 import click
 
@@ -557,107 +557,6 @@ def consensus_junction_report(
     if not rows:
         log.warning("consensus: no junction had every one of its vessels measured.")
         return pd.DataFrame(columns=columns)
-    return pd.DataFrame(rows).loc[:, columns]
-
-
-def consensus_segment_report(
-    segment_stations: Mapping[tuple[str, str], Sequence[float]] | pd.DataFrame,
-    *,
-    segments: Sequence[str] | None = None,
-) -> pd.DataFrame:
-    """
-    Cohort-level along-segment consistency: percent-from-mean flow variation fitted to a Gaussian.
-
-    Mass is conserved along a non-branching segment, so station-to-station flow should barely move.
-    Each segment is centred on its own mean and expressed in percent (which puts a sagittal sinus
-    and a vertebral on one scale), then all stations are pooled and fitted. The **SD** is the
-    result; the QVT validation work reports roughly 3%. A mean far from zero would mean the pooling
-    itself is lopsided, not that flow is drifting.
-
-    Parameters
-    ----------
-    segment_stations : mapping or DataFrame
-        Either ``{(subject_uid, region_id): [station flows]}`` or a long frame with
-        ``subject_uid`` / ``region_id`` / ``value`` and one row per station.
-    segments : sequence of str, optional
-        Canonical nodes to include. Defaults to :data:`CONSENSUS_SEGMENTS`; pass ``()`` for all.
-
-    Returns
-    -------
-    pandas.DataFrame
-        One row per segment plus a pooled ``all`` row: ``segment``, ``n_subjects``, ``n_stations``,
-        ``mean_pct`` with CI, ``sd_pct`` with CI.
-    """
-    from nvitk.measure.hemodynamics import gaussian_mvue_fit, percent_variation_from_mean
-    from nvitk.stats.vessel_network import canonical_node
-
-    columns = [
-        "segment", "n_subjects", "n_stations", "mean_pct", "mean_ci_low", "mean_ci_high",
-        "sd_pct", "sd_ci_low", "sd_ci_high",
-    ]
-
-    # Normalize either input shape into {(subject, node): stations}
-    stations: dict[tuple[str, str], list[float]] = {}
-    if isinstance(segment_stations, pd.DataFrame):
-        needed = {"subject_uid", "region_id", "value"}
-        if segment_stations.empty or not needed <= set(segment_stations.columns):
-            return pd.DataFrame(columns=columns)
-        for (subject, region), group in segment_stations.groupby(
-            ["subject_uid", "region_id"], observed=True
-        ):
-            stations[(str(subject), str(region))] = [
-                float(v) for v in pd.to_numeric(group["value"], errors="coerce")
-            ]
-    else:
-        for (subject, region), values in dict(segment_stations).items():
-            stations[(str(subject), str(region))] = [float(v) for v in values]
-
-    wanted = CONSENSUS_SEGMENTS if segments is None else tuple(segments)
-    by_segment: dict[str, list[np.ndarray]] = {}
-    subjects: dict[str, set[str]] = {}
-    for (subject, region), values in stations.items():
-        node = canonical_node(region)
-        if node is None or (wanted and node not in wanted):
-            continue
-        percent = percent_variation_from_mean(values)
-        if percent.size == 0:
-            continue
-        by_segment.setdefault(node, []).append(percent)
-        subjects.setdefault(node, set()).add(subject)
-
-    if not by_segment:
-        log.warning("consensus: no along-segment stations for %s.", ", ".join(wanted) or "any node")
-        return pd.DataFrame(columns=columns)
-
-    rows: list[dict[str, Any]] = []
-    for node in sorted(by_segment):
-        pooled = np.concatenate(by_segment[node])
-        fit = gaussian_mvue_fit(pooled)
-        rows.append({
-            "segment": node,
-            "n_subjects": len(subjects[node]),
-            "n_stations": int(fit["n"]),
-            "mean_pct": fit["mean"],
-            "mean_ci_low": fit["mean_ci_low"],
-            "mean_ci_high": fit["mean_ci_high"],
-            "sd_pct": fit["sd"],
-            "sd_ci_low": fit["sd_ci_low"],
-            "sd_ci_high": fit["sd_ci_high"],
-        })
-
-    everything = np.concatenate([p for group in by_segment.values() for p in group])
-    fit = gaussian_mvue_fit(everything)
-    rows.append({
-        "segment": "all",
-        "n_subjects": len({s for group in subjects.values() for s in group}),
-        "n_stations": int(fit["n"]),
-        "mean_pct": fit["mean"],
-        "mean_ci_low": fit["mean_ci_low"],
-        "mean_ci_high": fit["mean_ci_high"],
-        "sd_pct": fit["sd"],
-        "sd_ci_low": fit["sd_ci_low"],
-        "sd_ci_high": fit["sd_ci_high"],
-    })
     return pd.DataFrame(rows).loc[:, columns]
 
 

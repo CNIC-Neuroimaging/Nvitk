@@ -1,24 +1,25 @@
 """
-``nvitk-statsmodels``: launch the Statmodels explorer as a standalone window (deprecated).
-
-Deprecated: the explorer now lives in the ``nvitk`` workbench (Analysis module > Statistical
-models), next to the table explorer and plot builder that can send it any table. The standalone
-window keeps working.
+``nvitk-statmodels``: the data and analysis application (``nvitk-statsmodels`` is an alias).
 
 Description
 -----------
-The same window the Napari right-tab launcher opens, without starting Napari. Useful when the work
-is modeling rather than image inspection: the viewer, its GPU context and its plugin scan are a
-substantial cost to pay for a statistics panel.
+Everything about the analysis dataset lives here, apart from the image GUI (``nvitk``):
+
+* the **Dataset** part (left, *Dataset* button): create or switch the dataset, import subjects
+  and measurements, take XNAT subjects from the imaging index, publish pipeline results, delete
+  measurements, and explore any table with plots
+  (:mod:`~nvitk.gui.panels.statmodels.dataset_part`);
+* the **sessions** (tabs): mixed models, GLMs, non-linear fits and mediation, one independent
+  dataframe and model per tab.
 
 Examples
 --------
 .. code-block:: bash
 
-    nvitk-statsmodels                          # the dataset from .nvitk/settings.json
-    nvitk-statsmodels -d /data/pesa-brain      # a specific dataset root
-    nvitk-statsmodels --kind asl               # open on a pipeline kind
-    nvitk-statsmodels --load my_model          # restore a saved model's configuration
+    nvitk-statmodels                          # the dataset from .nvitk/settings.json
+    nvitk-statmodels -d /data/pesa-brain      # a specific dataset root
+    nvitk-statmodels --kind asl               # open on a pipeline kind
+    nvitk-statmodels --load my_model          # restore a saved model's configuration
 """
 
 from __future__ import annotations
@@ -39,10 +40,10 @@ log = Logger()
 def build_parser() -> argparse.ArgumentParser:
     """Command-line interface for the launcher."""
     parser = argparse.ArgumentParser(
-        prog="nvitk-statsmodels",
+        prog="nvitk-statmodels",
         description=(
-            "Open the NVITK Statmodels explorer: mixed models, GLMs, non-linear fits and "
-            "mediation over 4D-flow, ASL, T1, FLAIR and TOF measurements."
+            "Open the nvitk data and analysis application: dataset setup, tables and plots, and "
+            "Statmodels sessions (mixed models, GLMs, non-linear fits, mediation)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -124,12 +125,6 @@ def main(argv: list[str] | None = None) -> int:
 
     args = build_parser().parse_args(argv)
     Logger(level=args.log_level)
-    log.warning(
-        "nvitk-statsmodels (the standalone window) is deprecated: Statmodels now lives in the "
-        "nvitk workbench, Analysis module > Statistical models, where any table can be sent to it. "
-        "This command keeps working for now."
-    )
-
     # Qt is imported here rather than at module import so ``--help`` works on a headless box with no
     # Qt platform plugin available.
     from qtpy.QtWidgets import QApplication

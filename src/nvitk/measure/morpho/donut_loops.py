@@ -330,8 +330,6 @@ def process_donut_loop_component_vmtk(
             wall_tol_mm=wall_tol_mm,
             max_steps=_cfg.SKELETON_MAX_STEPS,
         )
-        seed_start_mm = path_mm_ext[0]
-        seed_end_mm = path_mm_ext[-1]
         tree_label, tree_path = tree_path_label_for_terminal(tree, int(tree.root), int(terminal_id), spacing)
         path_id = make_path_id(label, vessel_info.name, component_id, path_i, int(terminal_id), tree_label=tree_label)
         defer_donut_full_path_vtp_export = bool(_cfg.EXPORT_ANATOMIC_SPLIT_CENTERLINES)

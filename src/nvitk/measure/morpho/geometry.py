@@ -400,20 +400,3 @@ def trim_polyline_ends_by_length(pts: np.ndarray, trim_start_mm: float, trim_end
     return out
 
 
-def contiguous_true_runs(mask: np.ndarray) -> List[Tuple[int, int]]:
-    """List of ``[start, stop)`` index ranges covering each contiguous run of ``True`` in *mask*."""
-    mask = np.asarray(mask, dtype=bool)
-    if len(mask) == 0 or not mask.any():
-        return []
-    idx = np.where(mask)[0]
-    runs = []
-    start = prev = int(idx[0])
-    for value in idx[1:]:
-        value = int(value)
-        if value == prev + 1:
-            prev = value
-            continue
-        runs.append((start, prev + 1))
-        start = prev = value
-    runs.append((start, prev + 1))
-    return runs
