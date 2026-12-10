@@ -438,8 +438,9 @@ class DicomBrowserPanel(QWidget):
         self._tree.itemChanged.connect(self._on_item_changed)
         self._tree.currentItemChanged.connect(lambda cur, _prev: self._show_item(cur))
         self._tree.itemDoubleClicked.connect(self._on_tree_double_click)
-        self._tree.setMinimumHeight(180)
-        tree_lay.addWidget(self._tree, 1)
+        from nvitk.gui.core.widgets import resizable
+
+        tree_lay.addWidget(resizable(self._tree, height=300, minimum=120, pref_key="dicom_browser.tree"), 1)
         actions = QHBoxLayout()
         self._b_load = _button("Load ticked into the viewer", "Each ticked series (or the ticked files of a "
                                "series) becomes a volume, through nvitk's DICOM loader.", primary=True)
@@ -488,8 +489,7 @@ class DicomBrowserPanel(QWidget):
         for col in (0, 1, 2):
             hh.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(3, QHeaderView.Stretch)
-        self._header.setMinimumHeight(160)
-        head_lay.addWidget(self._header, 1)
+        head_lay.addWidget(resizable(self._header, height=260, minimum=100, pref_key="dicom_browser.header"), 1)
         edit_row = QHBoxLayout()
         edit_row.setSpacing(SPACE_TIGHT)
         b_add = _button("Add / set tag…", "Set any tag by keyword (PatientName) or number (0010,0010).")

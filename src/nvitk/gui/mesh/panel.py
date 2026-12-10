@@ -74,7 +74,7 @@ from nvitk.gui.core.design import (
     clear_layout,
     style_figure,
 )
-from nvitk.gui.core.widgets import Section, hint_label
+from nvitk.gui.core.widgets import Section, hint_label, resizable
 from nvitk.gui.mesh.layers import (
     BUILTIN_FIELDS,
     COLORMAPS,
@@ -223,7 +223,6 @@ class LabelChecklist(QWidget):
         self._list = QListWidget()
         self._list.setMinimumHeight(90)
         self._list.setStyleSheet(_INPUT_STYLE)
-        from nvitk.gui.core.widgets import resizable  # drag the handle under it to resize
         lay.addWidget(resizable(self._list, height=170, pref_key="mesh.list"))
         self._count = _muted()
         lay.addWidget(self._count)
@@ -589,9 +588,8 @@ class MeshPanel(QWidget):
             all_operations(), sections=MESH_SECTIONS, meta_fn=mesh_meta, help_fn=mesh_help,
             tag_filters=False, prefs_key="gui.mesh_browser",
         )
-        self._browser.setMinimumHeight(260)
         self._browser.tool_selected.connect(self.select)
-        ops.add(self._browser)
+        ops.add(resizable(self._browser, height=330, minimum=140, pref_key="mesh.browser"))
         pickers = QFormLayout()
         pickers.setContentsMargins(0, 0, 0, 0)
         pickers.setVerticalSpacing(SPACE_TIGHT)

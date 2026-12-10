@@ -147,12 +147,12 @@ void main() {
 
 _CUBE_FS = """
 #version 330
-uniform float edge_dark;
+uniform float edge_dark; uniform float amb; uniform float spec;
 in vec3 v_n; in vec3 v_local; in vec3 v_ln; in vec3 v_rgb; in float v_op;
 out vec4 frag;
 """ + _LIGHT + """
 void main() {
-    vec3 c = shade(v_rgb, normalize(v_n), 0.56, 0.10);
+    vec3 c = shade(v_rgb, normalize(v_n), amb, spec);
     vec3 m = abs(v_local) * 2.0 * (1.0 - abs(v_ln));
     float e = max(max(m.x, m.y), m.z);
     c *= 1.0 - edge_dark * smoothstep(0.80, 0.99, e);
@@ -496,6 +496,8 @@ def merge_meshes(parts: list[dict[str, np.ndarray]]) -> dict[str, np.ndarray]:
 
 class Layer:
     visible = True
+    #: context (an underlay such as the TOF MIP): figure stills leave it out unless asked
+    context = False
 
     def setup(self, r: "GLRenderer") -> None:  # pragma: no cover - interface
         pass
@@ -583,7 +585,8 @@ class _Instanced(Layer):
 class Voxels(_Instanced):
     """Instanced cubes. *centers* (N, 3) mm; *pitch* the voxel side (mm) at size 1; the drawn side
     is ``pitch * fill`` (hairline gaps), stretched per world axis by *aspect* (anisotropic grids:
-    ``spacing / pitch``). State arrays ``rgb`` (N, 3), ``op`` (N,), ``size`` (N,);
+    ``spacing / pitch``). *amb* / *spec* / *edge_dark* set the shading (high *amb*, no
+    specular and no edges draw flat masks). State arrays ``rgb`` (N, 3), ``op`` (N,), ``size`` (N,);
     call :meth:`set` to change them."""
 
     FMT = "3f 3f 1f 1f/i"
@@ -592,8 +595,9 @@ class Voxels(_Instanced):
     CULL = True
 
     def __init__(self, centers: np.ndarray, pitch: float, fill: float = 0.9, color=(0.58, 0.64, 0.74),
-                 edge_dark: float = 0.22, aspect=(1.0, 1.0, 1.0)) -> None:
+                 edge_dark: float = 0.22, aspect=(1.0, 1.0, 1.0), amb: float = 0.56, spec: float = 0.10) -> None:
         self.centers = np.asarray(centers, "f4").reshape(-1, 3)
+        self.amb, self.spec = float(amb), float(spec)
         self.aspect = tuple(float(a) for a in aspect)
         n = len(self.centers)
         self.pitch, self.fill, self.edge_dark = float(pitch), float(fill), float(edge_dark)
@@ -631,6 +635,8 @@ class Voxels(_Instanced):
         self.prog["side"].value = self.pitch * self.fill
         self.prog["aspect"].value = self.aspect
         self.prog["edge_dark"].value = self.edge_dark
+        self.prog["amb"].value = self.amb
+        self.prog["spec"].value = self.spec
 
 
 class Spheres(_Instanced):
@@ -975,7 +981,10 @@ class VolumeMIP(Layer):
     """Ray-marched maximum-intensity projection of *volume* (3D, values in [0, 1] or uint8) placed
     by *affine* (voxel index -> world mm). Drawn as ``color`` with alpha
     ``opacity · ((max − lo)/(hi − lo))^gamma``: dark vessels on the white page, like an
-    angiogram film. ``clip_lo``/``clip_hi`` crop it in normalised texture units."""
+    angiogram film. ``clip_lo``/``clip_hi`` crop it in normalised texture units. A context
+    layer: figure stills leave it out unless the still asks for it."""
+
+    context = True
 
     def __init__(self, volume: np.ndarray, affine: np.ndarray, color=(0.11, 0.12, 0.14), opacity: float = 0.9,
                  lo: float = 0.15, hi: float = 0.85, gamma: float = 1.4, steps: int = 384) -> None:

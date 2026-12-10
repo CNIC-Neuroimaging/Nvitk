@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from anim_voxels import FONT, INK, INK_SOFT, rgb, run_scene  # noqa: E402
 from gl_render import Quad, Spheres, Tubes, VolumeMIP, Voxels  # noqa: E402
 from gl_scene import GLScene  # noqa: E402
-from vessel_palette import ADDED, CUT, GHOST, NEUROVASQ_COLORS, NEUROVASQ_NAMES, colors_of  # noqa: E402
+from vessel_palette import ADDED, CUT, GHOST, MASK_STYLE, NEUROVASQ_COLORS, NEUROVASQ_NAMES, PLANE, colors_of  # noqa: E402
 
 DATA_PATH = Path(os.environ.get("QP_STAGES", str(Path(__file__).with_name("neurovasq_pipeline_stages.npz"))))
 FAST = os.environ.get("QP_FAST", "0") == "1"
@@ -50,7 +50,7 @@ SHIFT = (0.0, 0.14)
 TOF_TINT = (0.16, 0.17, 0.2)
 FLOW_TINT = (0.12, 0.38, 0.72)
 CL_INK = "#1B1D23"
-LOC_C = "#E07B22"
+LOC_C = PLANE
 
 
 def rigid_path(W: np.ndarray, centre: np.ndarray):
@@ -111,8 +111,8 @@ class NeuroVasQPipeline(GLScene):
         sp4 = np.asarray(meta["spacing_4d"], float)
 
         # ---- layers
-        tvox = Voxels(tw, pitch=0.5, fill=0.9)
-        fvox = Voxels(fw, pitch=float(sp4[0]), fill=0.9)
+        tvox = Voxels(tw, pitch=0.5, fill=0.9, **MASK_STYLE)
+        fvox = Voxels(fw, pitch=float(sp4[0]), fill=0.9, **MASK_STYLE)
         tof_mip = VolumeMIP(np.asarray(data["tof8"]), np.asarray(data["tof8_affine"], float), color=TOF_TINT,
                             opacity=0.0, lo=0.2, hi=0.85)
         angio_mip = VolumeMIP(np.asarray(data["angio8"]), np.asarray(data["f8_affine"], float), color=FLOW_TINT,
@@ -167,7 +167,7 @@ class NeuroVasQPipeline(GLScene):
         self.swap(card, cap0)
         self.voxel_transition(tvox, colors_of(tlab), np.full(len(tvox), 1.0), run_time=T(2.0), delay=tw[:, 2],
                               lag=0.6)
-        self.keyframe("acquisitions", view=PV)
+        self.keyframe("acquisitions", view=PV, context=True)
         self.hold(T(2.0))
 
         # ------------------------------------------------------------ 1 · stage 2 registration
@@ -189,7 +189,7 @@ class NeuroVasQPipeline(GLScene):
             tof_mip.model = M @ tof_base
 
         self.animate_gl(register, run_time=T(4.0), rate=lambda x: float(x * x * (3 - 2 * x)))
-        self.keyframe("registered", view=PV)
+        self.keyframe("registered", view=PV, context=True)
         self.hold(T(1.5))
 
         # ------------------------------------------------------------ 2 · stage 3: labels + centerlines

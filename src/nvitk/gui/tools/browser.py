@@ -86,6 +86,12 @@ class ToolBrowser(QWidget):
         self._modalities.changed.connect(lambda _s: self.refresh())
         root.addWidget(self._modalities)
         self._modalities.setVisible(tag_filters)
+        # The study pipelines' tools (NeuroVasQ, PESA-H), as one more tag to filter by.
+        self._projects = ChipFilterBar([(k, k, hue, title) for k, (title, hue) in PROJECTS.items()],
+                                       all_label="All projects")
+        self._projects.changed.connect(lambda _s: self.refresh())
+        root.addWidget(self._projects)
+        self._projects.setVisible(tag_filters)
 
         more = Section("More filters", icon_name="filter", expanded=False, pref_key="tool_browser.filters")
         self._domains = ChipFilterBar([(k, label, hue) for k, (label, hue) in DOMAINS.items()])
@@ -153,6 +159,7 @@ class ToolBrowser(QWidget):
             domains=self._domains.selected(),
             species=self._species.selected(),
             suites=self._suites.selected(),
+            projects=self._projects.selected(),
         )
         filtering = bool(text or any(filters.values()))
         selected = self.current_tool()
@@ -165,7 +172,8 @@ class ToolBrowser(QWidget):
                 continue
             if text:
                 haystack = " ".join(
-                    [str(tool.label), str(tool.id), meta.suite, meta.subsection, self._help(tool)]
+                    [str(tool.label), str(tool.id), meta.suite, meta.subsection,
+                     getattr(meta, "project", ""), self._help(tool)]
                 ).lower()
                 if not all(word in haystack for word in text.split()):
                     continue
@@ -222,12 +230,17 @@ class ToolBrowser(QWidget):
                     top.addChild(parent)
                     parent.setExpanded(True)
                 for tool, meta in sorted(subs[sub_name], key=lambda tm: str(tm[0].label).lower()):
-                    leaf = QTreeWidgetItem([str(tool.label), "" if meta.suite == "nvitk" else meta.suite])
+                    project = getattr(meta, "project", "")
+                    badges = [b for b in (project, "" if meta.suite == "nvitk" else meta.suite) if b]
+                    leaf = QTreeWidgetItem([str(tool.label), " · ".join(badges)])
                     leaf.setData(0, _TOOL_ROLE, tool.id)
                     tags = ", ".join(MODALITIES[m][0] for m in meta.modalities if m in MODALITIES)
                     tip = self._help(tool)
                     leaf.setToolTip(0, (f"[{tags}]  " if tags else "") + tip)
-                    if meta.suite != "nvitk":
+                    if project:
+                        leaf.setForeground(1, QBrush(QColor(design.accent(PROJECTS[project][1]))))
+                        leaf.setToolTip(1, PROJECTS[project][0] + (f"; runs {meta.suite}" if meta.suite != "nvitk" else ""))
+                    elif meta.suite != "nvitk":
                         leaf.setForeground(1, QBrush(QColor(design.suite_color(meta.suite))))
                         leaf.setToolTip(1, f"Runs {meta.suite}")
                     parent.addChild(leaf)

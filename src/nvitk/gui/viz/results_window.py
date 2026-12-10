@@ -46,9 +46,11 @@ when another result is shown.
 The window is an nvitk panel (``nvitk:results``) with the panels' title bar: ⧉ docks it in the
 main window with the other panels or pops it out again, ⛶ fills the screen, ✕ closes it, and the
 panel manager moves it into any panel window (:mod:`nvitk.gui.core.workspace`), where it is
-remembered across sessions. It opens as a window of its own; once docked it stays docked while it
-is open. Closed, it comes back (a pop-up again) with the next result or the *Results* button
-(:func:`results_button`, on the Imaging panel's title bar).
+remembered across sessions. It is closed when the app starts and always opens as a window of its
+own, apart from the main window: with the next result, the *Results* button
+(:func:`results_button`, on the Imaging panel's title bar), or an inspection panel (cross-sections,
+hemodynamics, morphometrics, QC tables...), which opens as a tab of that same window
+(:func:`nvitk.gui.viz.left_dock.attach_left_inspection_dock`).
 """
 
 from __future__ import annotations
@@ -980,8 +982,8 @@ def results_window(viewer: Any) -> ResultsWindow | None:
 
 
 def open_results(viewer: Any) -> ResultsWindow | None:
-    """Bring the Results panel on screen: where it is when open (docked or in a window), raised;
-    closed, in the window it was closed in, or (docked or never shown) a window of its own."""
+    """Bring the Results panel on screen, always in a window of its own (never docked in the main
+    window): the panel window it is in, raised, or a new one."""
     dock = results_dock(viewer)
     if dock is None:
         return None
@@ -993,13 +995,36 @@ def open_results(viewer: Any) -> ResultsWindow | None:
         dock.raise_()
         home.raise_()
         manager._tab_timer.start()
-    elif not dock.isHidden():
-        dock.raise_()  # its tab, or its floating window
     elif manager is not None:
         manager.pop_out(dock)
+        dock.show()
+        dock.raise_()
+    elif dock.isFloating() and not dock.isHidden():
+        dock.raise_()
     else:
         _float_alone(viewer, dock)
     return dock.widget()
+
+
+def results_home(viewer: Any) -> Any:
+    """The panel window the Results panel is in once open (``None`` without a panel manager)."""
+    open_results(viewer)
+    manager = _panel_manager(viewer)
+    dock = results_dock(viewer)
+    return manager.window_of(dock) if manager is not None and dock is not None else None
+
+
+def close_results(viewer: Any) -> None:
+    """Close the Results panel, and the panel window it is in when nothing else is open there."""
+    window = getattr(viewer, _WINDOW_ATTR, None)
+    dock = getattr(window, "dock", None)
+    if dock is None:
+        return
+    manager = _panel_manager(viewer)
+    home = manager.window_of(dock) if manager is not None else None
+    dock.hide()
+    if home is not None and not any(not d.isHidden() for d in manager.docks_in(home)):
+        home.hide()
 
 
 def _float_alone(viewer: Any, dock: QDockWidget) -> None:
@@ -1068,9 +1093,11 @@ __all__ = [
     "RESULTS_DOCK_NAME",
     "VALUE_COLORMAPS",
     "ResultsWindow",
+    "close_results",
     "open_results",
     "results_button",
     "results_dock",
+    "results_home",
     "results_window",
     "show_results",
 ]

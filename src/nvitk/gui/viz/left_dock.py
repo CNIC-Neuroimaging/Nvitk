@@ -26,11 +26,16 @@ def attach_left_inspection_dock(
     tabify_with: str | list[str] | None = None,
     minimum_width: int = 280,
     frame: bool = True,
+    to_results: bool = True,
 ) -> Any:
     """Attach *panel* on Napari's left edge, optionally tabified with another dock.
 
     ``tabify_with`` may be a single dock object name or an ordered list of
     candidates; the first existing dock is used as the tab target.
+
+    With *to_results* (the default) the panel opens as a tab of the Results window, a window of
+    its own apart from the main one (:func:`~nvitk.gui.viz.results_window.results_home`); the
+    placement below is the fallback without a panel manager.
 
     With *frame* (the default) the panel sits in an
     :class:`~nvitk.gui.viz.inspector_frame.InspectorFrame` and the title bar gets the shared
@@ -74,6 +79,8 @@ def attach_left_inspection_dock(
         existing.setWidget(body)
         existing.show()
         existing.raise_()
+        if to_results:
+            _to_results_window(viewer, existing)
         return existing
 
     dock = QDockWidget(title, win)
@@ -103,6 +110,8 @@ def attach_left_inspection_dock(
         install_expand_button(dock, title, extras=extras, lead=lead)
         dock.show()
         dock.raise_()
+        if to_results:
+            _to_results_window(viewer, dock)
         return dock
 
     controls, layer_list = _napari_left_layer_docks(viewer)
@@ -150,7 +159,27 @@ def attach_left_inspection_dock(
     install_expand_button(dock, title, extras=extras, lead=lead)
     dock.show()
     dock.raise_()
+    if to_results:
+        _to_results_window(viewer, dock)
     return dock
+
+
+def _to_results_window(viewer: Any, dock: Any) -> None:
+    """Move *dock* into the Results window, as its shown tab (kept where it is without a panel
+    manager)."""
+    manager = getattr(viewer, "_nvitk_panel_manager", None)
+    if manager is None:
+        return
+    from nvitk.gui.viz.results_window import results_home
+
+    home = results_home(viewer)
+    if home is None or manager.window_of(dock) is home:
+        dock.raise_()
+        return
+    manager.watch_dock(dock)
+    manager.move_to_window(dock, home)
+    dock.show()
+    dock.raise_()
 
 
 #: Edge of a title-bar button, in pixels. Pinned in the stylesheet as well as on

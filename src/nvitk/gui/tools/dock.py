@@ -26,6 +26,7 @@ from qtpy.QtWidgets import (
 )
 
 from nvitk.gui.core.design import COLOR_MUTED, SPACE, SPACE_TIGHT
+from nvitk.gui.core.widgets import resizable
 
 from nvitk.gui.tools.gpu_toggle import build_gpu_toggle_button
 from nvitk.gui.labels.catalog import layer_schema_key
@@ -216,6 +217,9 @@ def build_tools_dock(
     pipeline_form.set_viewer(viewer)
     totalseg_roi = TotalSegRoiWidget()
     pipeline_form.setVisible(False)
+    # Its height is the user's, like the tool browser's: drag the handle under it.
+    pipeline_box = resizable(pipeline_form, height=460, minimum=160, pref_key="tools.pipeline_form")
+    pipeline_box.setVisible(False)
     totalseg_roi.setVisible(False)
 
     # Parented to the dock: an ownerless QTimer outlives the widgets its
@@ -294,6 +298,7 @@ def build_tools_dock(
         is_ts = tid == "seg_totalsegmentator"
         is_pipeline = spec is not None and spec.run_mode == "pipeline"
         pipeline_form.setVisible(is_pipeline)
+        pipeline_box.setVisible(is_pipeline)
         if is_pipeline and spec:
             pipeline_form.set_script(spec.cli_command)
             pipeline_form.refresh_layer_combos()
@@ -608,7 +613,6 @@ def build_tools_dock(
     container._nvitk_tool_browser = tool_browser
     # The browser is the tool selector: the old Category / Operation dropdowns still exist (they
     # carry the dispatch) but are not shown. Its height is the user's (drag the handle under it).
-    from nvitk.gui.core.widgets import resizable
 
     layout.addWidget(resizable(tool_browser, height=330, minimum=140, pref_key="tools.browser"), 0)
     for hidden in (tool_panel.category, tool_panel.operation):
@@ -718,7 +722,7 @@ def build_tools_dock(
     aux_split.setHandleWidth(6)
     aux_split.addWidget(top_pane)
     aux_split.addWidget(totalseg_roi)
-    aux_split.addWidget(pipeline_form)
+    aux_split.addWidget(pipeline_box)
     aux_split.splitterMoved.connect(
         lambda *_a: _fit_state.__setitem__("user", True) if not _fit_state["applying"] else None)
     container._nvitk_tool_form_split = aux_split

@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from anim_voxels import FONT, INK, INK_FAINT, INK_SOFT, hex_of, rgb, run_scene  # noqa: E402
 from gl_render import Arrows, Quad, Spheres, Voxels  # noqa: E402
 from gl_scene import GLScene, make_axes  # noqa: E402
-from vessel_palette import GHOST, NEUROVASQ_COLORS, NEUROVASQ_NAMES, colors_of, sequential, speed_ramp  # noqa: E402
+from vessel_palette import GHOST, MASK_STYLE, NEUROVASQ_COLORS, PLANE, NEUROVASQ_NAMES, colors_of, sequential, speed_ramp  # noqa: E402
 
 DATA_PATH = Path(os.environ.get("HE_STAGES", str(Path(__file__).with_name("hemo_stages.npz"))))
 FAST = os.environ.get("HE_FAST", "0") == "1"
@@ -72,7 +72,7 @@ class FlowHemodynamics(GLScene):
             return (aff[:3, :3] @ np.atleast_2d(p).T).T + aff[:3, 3]
 
         # ---- layers
-        vox = Voxels(world, pitch=float(sp[0]), fill=0.92, edge_dark=0.1)
+        vox = Voxels(world, pitch=float(sp[0]), fill=0.92, **MASK_STYLE)
         arrows = Arrows(world, np.zeros_like(world), width=0.2)
         arrows.set(op=np.zeros(len(world), "f4"))
         self.gl.add(vox, arrows)
@@ -275,8 +275,11 @@ class FlowHemodynamics(GLScene):
                 v = np.abs(planes_v[self.k, f0] * (1 - w) + planes_v[self.k, f1] * w)
                 m = masks[self.k]
                 rgb_ = speed_ramp((v / self.vmax).ravel()).reshape(v.shape + (3,))
-                a = np.where(m, 1.0, 0.4)
-                rgb_ = np.where(m[..., None], rgb_, rgb("#B9C0CA"))
+                # the plane in Fig. 1's red: faint outside the lumen, its square outlined
+                border = np.zeros_like(m)
+                border[[0, -1], :] = border[:, [0, -1]] = True
+                a = np.where(m | border, 1.0, 0.22)
+                rgb_ = np.where(m[..., None], rgb_, rgb(PLANE))
                 edge = m ^ np.pad(m, 1)[1:-1, 2:] | m ^ np.pad(m, 1)[2:, 1:-1]
                 rgb_ = np.where(edge[..., None], rgb(INK), rgb_)
                 out = np.concatenate([rgb_, a[..., None]], -1)

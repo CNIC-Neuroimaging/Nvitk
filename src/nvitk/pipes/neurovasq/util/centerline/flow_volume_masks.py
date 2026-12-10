@@ -114,14 +114,14 @@ def extend_venous_mask(
     cc, _n = ndi.label(((cd_b > float(thr)) & region_b) | venous_b, structure=cube)
     keep = np.unique(cc[venous_b])
     grown = np.isin(cc, keep[keep > 0])
-    near = ndi.binary_dilation(venous_b, structure=cube, iterations=VENOUS_EXTEND_NEAR_VOX)
+    near = ndi.binary_dilation(venous_b, structure=cube, iterations=VENOUS_EXTEND_NEAR_VOX, brute_force=True)
     new = grown & ~near
     cc_new, _n = ndi.label(new, structure=cube)
     sizes = np.bincount(cc_new.ravel())
     sizes[0] = 0
     min_vox = math.ceil(VENOUS_EXTEND_MIN_MM3 / math.prod(float(v) for v in spacing))
     new = (sizes >= min_vox)[cc_new] & new
-    link = grown & near & ~venous_b & ndi.binary_dilation(new, structure=cube, iterations=VENOUS_EXTEND_NEAR_VOX)
+    link = grown & near & ~venous_b & ndi.binary_dilation(new, structure=cube, iterations=VENOUS_EXTEND_NEAR_VOX, brute_force=True)
     out = venous_b | new | link
     return out, {"region_threshold": float(thr), "voxels_added": int(np.count_nonzero(out & ~venous_b))}
 

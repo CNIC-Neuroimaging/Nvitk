@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from anim_voxels import FONT, INK, INK_FAINT, INK_SOFT, ramp3, rgb, run_scene  # noqa: E402
 from gl_render import Spheres, Tubes, VolumeMIP, Voxels  # noqa: E402
 from gl_scene import GLScene  # noqa: E402
-from vessel_palette import ADDED, CUT, EICAB_COLORS, EICAB_NAMES, GHOST, PATH, REMOVED, colors_of  # noqa: E402
+from vessel_palette import ADDED, CUT, EICAB_COLORS, EICAB_NAMES, GHOST, MASK_STYLE, PATH, REMOVED, colors_of  # noqa: E402
 
 DATA_PATH = Path(os.environ.get("EF_STAGES", str(Path(__file__).with_name("eicab_full_stages.npz"))))
 FAST = os.environ.get("EF_FAST", "0") == "1"
@@ -69,7 +69,7 @@ class EicabFull(GLScene):
         ext_order = np.asarray(data["ext_order"], float)
         v = meta["volume_mm3"]
 
-        vox = Voxels(world, pitch=float(sp[0]), fill=0.9)
+        vox = Voxels(world, pitch=float(sp[0]), fill=0.9, **MASK_STYLE)
         mip = VolumeMIP(np.asarray(data["tof8"]), np.asarray(data["tof_affine"], float), opacity=0.0, lo=0.18,
                         hi=0.8, gamma=1.3)
         self.gl.add(mip, vox)
@@ -122,7 +122,7 @@ class EicabFull(GLScene):
             ("shown as a maximum-intensity projection, turning", INK_SOFT, 18),
         ])
         self.swap(card, cap0)
-        self.keyframe("tof_mip", view=PV)
+        self.keyframe("tof_mip", view=PV, context=True)
         self.hold(T(2.5))
 
         # ---------------------------------------------------------------- 1 · eICAB
@@ -133,6 +133,7 @@ class EicabFull(GLScene):
         edges = [(a, b) for a in range(8) for b in range(a + 1, 8) if bin(a ^ b).count("1") == 1]
         box = Tubes([np.linspace(cw[a], cw[b], 2) for a, b in edges], radius=0.35, colors=[rgb(INK_SOFT)] * 12)
         box.progress = 0.0
+        box.context = True  # stills show the masks alone, except where the box matters
         self.gl.add(box)
         cap1 = self.caption("eICAB: a deep-learning labeller", [
             (f"{meta['n_raw_labels']} arteries of the circle of Willis, each with its own label", INK, 20),
@@ -211,7 +212,7 @@ class EicabFull(GLScene):
         ec, eo, es = style("loopfill")
         self.voxel_transition(vox, ec, eo, es, run_time=T(3.2), delay=np.where(new, ext_order, -1.0), lag=0.8,
                               glow="#FFFFFF", glow_strength=0.6)
-        self.keyframe("ica_extension", legend=key("loopfill", [("minimum-cost path", PATH)]),
+        self.keyframe("ica_extension", legend=key("loopfill", [("minimum-cost path", PATH)]), context=[box],
                       view=dict(PV, target=c2, distance=dist * 1.3, phi=80))
 
         def fade_out(f: float) -> None:
@@ -295,17 +296,18 @@ class EicabFull(GLScene):
         occ_raw, occ_pre, occ_rep = (np.asarray(P(k), float) > 0 for k in ("occ_raw", "occ_pretess", "occ_repaired"))
         tof_rel = np.asarray(P("tof_rel"), float)
         t = np.clip(tof_rel / max(np.percentile(tof_rel[occ_raw], 97), 1e-9), 0, 1)
-        tof_rgb = np.asarray(ramp3("#3B4A63", "#8FA3C2", "#E9EEF6", t), "f4")
+        # the ICA's own tab20 blues: dim lumen dark, bright lumen light
+        tof_rgb = np.asarray(ramp3(EICAB_COLORS[1], EICAB_COLORS[2], "#EEF4FB", t), "f4")
         weight = np.asarray(P("weight"), float)
         wn = np.clip(weight / max(np.percentile(weight[occ_pre], 95), 1e-9), 0, 1)
         w_rgb = np.asarray(ramp3("#F6C445", "#A9BCD4", "#1F3F66", wn), "f4")
         slab, source, sink = (np.asarray(P(k), float) > 0 for k in ("slab_frac", "source_frac", "sink_frac"))
 
-        ica = Voxels(cen, pitch=sp, fill=0.9)
+        ica = Voxels(cen, pitch=sp, fill=0.9, **MASK_STYLE)
         ica.set(rgb=tof_rgb, op=np.zeros(len(cen), "f4"))
-        pre = Voxels(at("pretess_removed"), pitch=sp, fill=1.0)
+        pre = Voxels(at("pretess_removed"), pitch=sp, fill=1.0, **MASK_STYLE)
         pre.set(rgb=rgb(CUT), op=np.zeros(len(pre), "f4"), size=np.full(len(pre), 1.6, "f4"))
-        cutv = Voxels(at("cut_voxels"), pitch=sp, fill=1.0)
+        cutv = Voxels(at("cut_voxels"), pitch=sp, fill=1.0, **MASK_STYLE)
         cutv.set(rgb=rgb(CUT), op=np.zeros(len(cutv), "f4"), size=np.full(len(cutv), 1.25, "f4"))
         ring = Tubes([np.vstack([loop, loop[:1]])], radius=0.35, colors=[rgb("#1B1D23")])
         ring.progress = 0.0

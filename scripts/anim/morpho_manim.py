@@ -53,7 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from anim_voxels import FONT, INK, INK_FAINT, INK_SOFT, hex_of, rgb, run_scene  # noqa: E402
 from gl_render import Lines, Mesh, Points, Quad, Spheres, Tubes, Voxels  # noqa: E402
 from gl_scene import GLScene, make_axes  # noqa: E402
-from vessel_palette import EICAB_COLORS, EICAB_NAMES, colors_of, sequential  # noqa: E402
+from vessel_palette import EICAB_COLORS, EICAB_NAMES, MASK_STYLE, colors_of, sequential  # noqa: E402
 
 DATA_PATH = Path(os.environ.get("MO_STAGES", str(Path(__file__).with_name("morpho_stages.npz"))))
 FAST = os.environ.get("MO_FAST", "0") == "1"
@@ -109,9 +109,9 @@ class TofMorphometrics(GLScene):
         idx = np.asarray(data["vox"], float)
         world = (aff[:3, :3] @ idx.T).T + aff[:3, 3]
         lab = np.asarray(data["lab"], int)
-        vox = Voxels(world, pitch=float(sp[0]), fill=0.9)
+        vox = Voxels(world, pitch=float(sp[0]), fill=0.9, **MASK_STYLE)
         mesh = Mesh(Mesh.from_triangles(np.asarray(data["mesh_v"]), np.asarray(data["mesh_f"]),
-                                        colors=colors_of(np.asarray(data["mesh_lab"]))), opacity=0.0, amb=0.45,
+                                        colors=colors_of(np.asarray(data["mesh_lab"]))), opacity=0.0, amb=0.62,
                     spec=0.22)
         lines_lab = Tubes([p[:, :3] for p in paths], radius=0.28,
                           colors=[rgb(EICAB_COLORS.get(int(plab[pid == k][0]), "#888888")) * 0.55
@@ -502,7 +502,7 @@ class TofMorphometrics(GLScene):
         v_world = (v_aff[:3, :3] @ np.asarray(data["v_vox"], float).T).T + v_aff[:3, 3]
         v_lab = np.asarray(data["v_lab"], int)
         v_mesh = Mesh(Mesh.from_triangles(np.asarray(data["v_mesh_v"]), np.asarray(data["v_mesh_f"]),
-                                          colors=colors_of(np.asarray(data["v_mesh_lab"]))), opacity=0.0, amb=0.45,
+                                          colors=colors_of(np.asarray(data["v_mesh_lab"]))), opacity=0.0, amb=0.62,
                       spec=0.22)
         self.gl.add(v_mesh)
         les = [r for r in vm["lesions"] if r.get("kind") in ("hypoplasia", "fetal")]

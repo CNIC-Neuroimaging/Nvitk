@@ -47,7 +47,7 @@ def draw_tube_3d(
     if r > 0:
         from scipy import ndimage as ndi
 
-        mask = ndi.binary_dilation(mask, iterations=r)
+        mask = ndi.binary_dilation(mask, iterations=r, brute_force=True)
     return mask
 
 

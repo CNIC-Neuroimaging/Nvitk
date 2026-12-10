@@ -749,6 +749,11 @@ def run_app() -> None:
         pass
     if panel_manager is not None:
         panel_manager.watch_all()
+    # The Results window opens with the first result, never with the app (a saved layout may
+    # have left it open).
+    from nvitk.gui.viz.results_window import close_results
+
+    close_results(viewer)
     # Layer controls open per layer from the layer list (right-click ▸ Controls…), so Napari's
     # permanent dock starts hidden (Window ▸ layer controls, or gui.json
     # "gui.layer_controls_dock": true, brings it back).

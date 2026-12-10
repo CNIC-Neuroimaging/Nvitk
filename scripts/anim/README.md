@@ -74,6 +74,13 @@ camera background is the GPU frame, orbit camera, `voxel_transition` with delaye
 3D-anchored labels, the same captions and `--no-text` behaviour as `CaptionScene`), and
 `vessel_palette.py` (eICAB and neurovasq label colours, ramps).
 
+Mask style (since 2026-12-09, as the hand-made mask panels of the figures): every label is coloured
+from Matplotlib's `tab20` by eICAB id (`tab20[id - 1]` for ids 1-20, each left/right pair one hue,
+left saturated and right light). The distal splits take the `tab20b` pair nearest their parent (A2
+olive-green, M2 brick) and the venous sinuses the indigo `tab20b` hues. Voxel masks are drawn nearly
+flat (`MASK_STYLE`: high ambient, no specular, no cube edges), measurement planes in Fig. 1's red
+(`PLANE`). The paper figure scripts read the same palette.
+
 What each precompute runs (nvitk environment; `PYTHONPATH=src` if the env holds a packaged nvitk):
 
 - `eicab_full_precompute.py`: `postprocess_eicab_variants` once (CW + WB masks), recording each
@@ -141,7 +148,10 @@ regenerate them with the precomputes. The example subject's identifier is shown 
   `<name>_paper_poster.png` for submission systems that ask for a still. Normal renders are unchanged.
 
 `--keyframes DIR` also writes the stills each scene marks with `GLScene.keyframe`. Each still is a
-3840 × 2160 PNG of the 3D layer only, without the manim text. Its JSON sidecar holds:
+3840 × 2160 PNG of the 3D layer only, without the manim text. Context layers (`layer.context`: the
+TOF and CD MIPs, the eICAB box) are left out, so a still shows the masks alone. Exceptions are the
+stills that are about them: the TOF MIP, the acquisitions, the registration and the ICA extension,
+which keeps the box. Each still has a JSON sidecar that holds:
 
 - the colour key;
 - 3D labels projected to pixels;

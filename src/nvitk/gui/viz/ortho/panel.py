@@ -2431,6 +2431,7 @@ def attach_ortho_dock(viewer: Any, panel: OrthoViewerPanel) -> Any:
         tabify_with="layer controls",
         minimum_width=360,
         frame=False,
+        to_results=False,
     )
     panel._nvitk_dock = dock
     if dock is not None:

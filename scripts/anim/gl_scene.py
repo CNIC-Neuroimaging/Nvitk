@@ -175,12 +175,14 @@ class GLScene(Scene):
     # -- keyframes (figure stills) --------------------------------------------------------------
     def keyframe(self, name: str, legend: list[tuple[str, str]] | None = None,
                  labels: list[tuple[str, np.ndarray, str]] | None = None, view: dict | None = None,
-                 data: dict | None = None, size: tuple[int, int] = KEYFRAME_SIZE) -> None:
+                 data: dict | None = None, size: tuple[int, int] = KEYFRAME_SIZE, context=False) -> None:
         """Write the 3D layer as it is now to ``$ANIM_KEYFRAMES/<Scene>/<nn>_<name>.png`` (no manim
         text) plus a JSON sidecar: *legend* ``[(name, '#hex')]``, *labels* ``[(text, world mm,
         '#hex')]`` projected to pixels, and the camera. *view* (camera parameters) renders it from
         another viewpoint without moving the scene's camera; *data* (arrays fine) is stored as is,
-        for a plot the figure redraws. A no-op unless ``ANIM_KEYFRAMES`` is set."""
+        for a plot the figure redraws. Context layers (``layer.context``: the TOF MIP, the eICAB box)
+        are left out, so the still shows the masks alone; *context* ``True`` keeps them all, a list
+        keeps those layers. A no-op unless ``ANIM_KEYFRAMES`` is set."""
         root = os.environ.get("ANIM_KEYFRAMES")
         if not root:
             return
@@ -191,7 +193,12 @@ class GLScene(Scene):
         self._keyframe_n += 1
         stem = f"{self._keyframe_n:02d}_{re.sub(r'[^A-Za-z0-9_-]+', '_', name)}"
         saved = self.cam.params()
+        keep = context if isinstance(context, (list, tuple)) else ()
+        hidden = [] if context is True else [
+            layer for layer in self.gl.layers if layer.context and layer.visible and layer not in keep]
         try:
+            for layer in hidden:
+                layer.visible = False
             if view:
                 self.cam.set(**view)
             img = self.gl.snapshot(*size)
@@ -206,6 +213,8 @@ class GLScene(Scene):
             cam = {k: np.asarray(v, float).tolist() for k, v in self.cam.params().items()}
         finally:
             self.cam.set(**saved)
+            for layer in hidden:
+                layer.visible = True
         Image.fromarray(img[..., :3]).save(out / f"{stem}.png", optimize=True)
         (out / f"{stem}.json").write_text(json.dumps({
             "name": name, "size": list(size), "legend": [list(x) for x in legend or []], "labels": labs,

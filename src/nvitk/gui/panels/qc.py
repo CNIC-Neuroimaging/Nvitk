@@ -331,7 +331,9 @@ class QcPanel(QWidget):
         subjects_head.addWidget(self._btn_refresh)
         lay.addLayout(subjects_head)
         lay.addWidget(self._subject_search)
-        lay.addWidget(self._subjects, stretch=1)
+        from nvitk.gui.core.widgets import resizable
+
+        lay.addWidget(resizable(self._subjects, height=260, minimum=80, pref_key="qc.subjects"), stretch=1)
         lay.addWidget(self._btn_load)
         lay.addWidget(self._status)
         self.setLayout(lay)

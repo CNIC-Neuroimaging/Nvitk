@@ -131,7 +131,7 @@ class FlowDirection:
             contact = None
             if refs:
                 ref = np.isin(sub, [int(r) for r in refs])
-                contact = ves & ndi.binary_dilation(ref, structure=np.ones((3, 3, 3), dtype=bool), iterations=2)
+                contact = ves & ndi.binary_dilation(ref, structure=np.ones((3, 3, 3), dtype=bool), iterations=2, brute_force=True)
                 if not contact.any():
                     contact = self._nearest_to_refs(ves, box, refs)
             if (contact is None or not contact.any()) and inlet:

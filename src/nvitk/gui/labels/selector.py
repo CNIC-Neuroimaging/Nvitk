@@ -24,6 +24,7 @@ from qtpy.QtWidgets import (
 )
 
 from nvitk.gui.core.design import COLOR_BORDER_STRONG, COLOR_FAINT, clear_layout
+from nvitk.gui.core.widgets import resizable
 from nvitk.gui.labels.catalog import (
     all_schemas,
     custom_label_names,
@@ -48,7 +49,6 @@ from nvitk.gui.labels.visibility import (
     layer_label_ids,
 )
 
-LABEL_SELECTOR_SCROLL_MIN = 80
 
 
 class _LabelFilterHub(QObject):
@@ -227,7 +227,8 @@ class LabelSelectorWidget(QGroupBox):
         root.addWidget(self._show_full)
         root.addWidget(self._filter)
         root.addLayout(btn_row)
-        root.addWidget(self._scroll, stretch=1)
+        # The labels' height is the user's, like the tool browser's: drag the handle under it.
+        root.addWidget(resizable(self._scroll, height=320, minimum=80, pref_key="labels.list"), stretch=1)
         self.setLayout(root)
         if compact:
             root.setContentsMargins(4, 4, 4, 4)
@@ -380,15 +381,8 @@ class LabelSelectorWidget(QGroupBox):
         if expanded:
             expanding = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
             self.setSizePolicy(expanding)
-            self._scroll.setSizePolicy(expanding)
-            self._scroll.setMinimumHeight(LABEL_SELECTOR_SCROLL_MIN)
-            self._scroll.setMaximumHeight(16777215)
         else:
-            compact = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
-            self.setSizePolicy(compact)
-            self._scroll.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
-            self._scroll.setMinimumHeight(0)
-            self._scroll.setMaximumHeight(200)
+            self.setSizePolicy(QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum))
 
     def _supports_color_edit(self, layer: Any) -> bool:
         """True if per-label colors on *layer* can be edited (a Labels layer, or a label-like Image

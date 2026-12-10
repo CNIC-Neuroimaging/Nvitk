@@ -93,6 +93,11 @@ class ToolMeta:
     species: tuple[str, ...] = ("human",)
     suite: str = "nvitk"
 
+    @property
+    def project(self) -> str:
+        """The study pipeline the tool belongs to (:data:`PROJECTS`), or ``""``."""
+        return self.subsection if self.subsection in PROJECTS else ""
+
 
 def T(section: str, sub: str = "", mods: str = "", domain: str = "general", species: str = "human", suite: str = "nvitk") -> ToolMeta:
     """Compact constructor for :data:`TABLE` (space-separated modalities / species)."""
@@ -339,7 +344,8 @@ def meta_for(tool: object) -> ToolMeta:
 
 
 def matches(meta: ToolMeta, *, modalities: frozenset = frozenset(), domains: frozenset = frozenset(),
-            species: frozenset = frozenset(), suites: frozenset = frozenset()) -> bool:
+            species: frozenset = frozenset(), suites: frozenset = frozenset(),
+            projects: frozenset = frozenset()) -> bool:
     """Whether a tool passes the chip filters (an empty filter passes everything; a tool with
     no modality tags applies to any modality)."""
     if modalities and meta.modalities and not (set(meta.modalities) & modalities):
@@ -349,6 +355,8 @@ def matches(meta: ToolMeta, *, modalities: frozenset = frozenset(), domains: fro
     if species and not (set(meta.species) & species):
         return False
     if suites and meta.suite not in suites:
+        return False
+    if projects and getattr(meta, "project", "") not in projects:
         return False
     return True
 
